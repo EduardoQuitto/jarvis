@@ -26,6 +26,9 @@ def _entry(token=TOKEN_A, endpoint=CORE_ENDPOINT, device_type="CORE", capabiliti
 
 def _configure(monkeypatch, devices=None, env="development"):
     monkeypatch.setenv("JARVIS_ENV", env)
+    if env == "production":
+        monkeypatch.setenv("JARVIS_DEBUG", "false")
+        monkeypatch.setenv("JARVIS_API_KEY", "test-prod-api-key-0123456789abcdef")
     monkeypatch.setenv(
         "JARVIS_TRUSTED_DEVICES",
         json.dumps(devices if devices is not None else {

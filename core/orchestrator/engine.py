@@ -28,6 +28,7 @@ from core.contracts.orchestrator import (
     OrchestratorStreamEvent,
     OrchestratorToolResult,
 )
+from core.execution_context import TrustedExecutionContext
 from core.config import get_settings
 from core.conversation.manager import ConversationManager
 from core.conversation.context_builder import ContextBuilder
@@ -170,6 +171,9 @@ class Orchestrator:
         self._context_builder = ContextBuilder()
         self._event_bus = get_event_bus()
         self._task_manager = task_manager
+        # execution_context is a per-request parameter, never stored as
+        # shared instance state. Storing it here would allow concurrent
+        # requests to overwrite each other's trusted owner context.
         # Phase 15.2: selection is active by default (driven by settings),
         # so unnecessary tools are not sent to the LLM. An explicitly
         # passed selector (including tests) is always honored; None means
@@ -321,23 +325,33 @@ class Orchestrator:
             tool_call_id=tool_msg.tool_call_id, name=tool_msg.name,
         )
 
-    async def _build_task_context(self, session_id: str) -> Optional[str]:
+    async def _build_task_context(
+        self, session_id: str,
+        execution_context: Optional[TrustedExecutionContext] = None,
+    ) -> Optional[str]:
         """Build compact task context for the current session.
 
         Uses the existing TaskManager to retrieve the task associated
-        with this conversation and its checkpoints.
+        with this conversation and its checkpoints. Requires a trusted
+        execution context with a valid owner_id; without it the operation
+        is blocked (no task context is built).
         """
         if self._task_manager is None:
             return None
+        # Trusted owner is required; absent context blocks the operation.
+        if execution_context is None or not execution_context.has_owner:
+            logger.debug("Task context build blocked: no trusted owner context")
+            return None
+        owner_id = execution_context.require_owner_id()
         try:
-            session = await self._conversation.get_session_info(session_id)
+            session = await self._conversation.get_session_info(session_id, owner_id=owner_id)
             if not session or not session.task_id:
                 return None
-            task = await self._task_manager.get_task(session.task_id)
+            task = await self._task_manager.get_task(session.task_id, owner_id=owner_id)
             if not task:
                 return None
             mem = self._conversation._get_memory()
-            checkpoints = await mem.get_task_checkpoints(session.task_id)
+            checkpoints = await mem.get_task_checkpoints(session.task_id, owner_id=owner_id)
             return self._task_context_builder.build(task, checkpoints)
         except Exception as e:
             logger.debug("Task context build failed: %s", e)
@@ -347,15 +361,25 @@ class Orchestrator:
         """Set the task manager (avoids circular import at construction time)."""
         self._task_manager = task_manager
 
-    async def _build_memory_context(self, message: str) -> Optional[str]:
+    async def _build_memory_context(
+        self, message: str,
+        execution_context: Optional[TrustedExecutionContext] = None,
+    ) -> Optional[str]:
         """Build relevant memory context for the current message.
 
-        Uses the existing memory search to find relevant entries.
+        Uses the existing memory search to find relevant entries. Requires a
+        trusted execution context with a valid owner_id; without it the
+        operation is blocked (no memory context is built, no data is read).
         """
+        # Trusted owner is required; absent context blocks the operation.
+        if execution_context is None or not execution_context.has_owner:
+            logger.debug("Memory context build blocked: no trusted owner context")
+            return None
+        owner_id = execution_context.require_owner_id()
         try:
             from memory import get_memory_provider
             memory = get_memory_provider()
-            results = await memory.search_memory(query=message, limit=5)
+            results = await memory.search_memory(query=message, owner_id=owner_id, limit=5)
             if not results:
                 return None
             parts = []
@@ -365,13 +389,14 @@ class Orchestrator:
                 if isinstance(value, dict):
                     value = json.dumps(value, default=str)
                 parts.append(f"- {key}: {str(value)[:200]}")
-            return "\n".join(parts)
+            return "\\n".join(parts)
         except Exception as e:
             logger.debug("Memory context build failed: %s", e)
             return None
 
     async def _process_single_call(
         self, registry, tool_name, arguments, call_id, session_id, remaining_calls,
+        execution_context: Optional[TrustedExecutionContext] = None,
     ) -> dict:
         """Policy-gate and run ONE LLM-requested tool call (orchestrator source).
 
@@ -430,6 +455,7 @@ class Orchestrator:
                     "confirmation_id": cid,
                     "confirmation_details": f"Tool: {tool_name}, Arguments: {json.dumps(arguments)}",
                     "tool_name": tool_name,
+                    "arguments": arguments,
                     "security_level": tool.metadata.security_level.value,
                     "reason": decision.reason,
                 }
@@ -453,6 +479,7 @@ class Orchestrator:
             arguments=arguments,
             call_id=call_id,
             source="orchestrator",
+            execution_context=execution_context,
         )
 
         await self._event_bus.publish(SystemEvent(
@@ -473,7 +500,8 @@ class Orchestrator:
         await self._persist_tool_result(session_id, tool_msg)
         return {"action": "executed", "result": result, "tool_msg": tool_msg}
 
-    async def _resume_remaining_calls(self, registry, cid_result, session_id):
+    async def _resume_remaining_calls(self, registry, cid_result, session_id,
+                                      execution_context: Optional[TrustedExecutionContext] = None):
         """Process sibling calls left over from a confirmed assistant turn.
 
         Each call goes through the same policy gate (orchestrator source,
@@ -489,6 +517,7 @@ class Orchestrator:
                 registry,
                 item["tool_name"], item["arguments"], item["call_id"],
                 session_id, remaining[pos + 1:],
+                execution_context,
             )
             if outcome["action"] == "confirm":
                 return results, outcome
@@ -511,9 +540,24 @@ class Orchestrator:
         )
         return tool_result_to_message(tool_name, call_id, tr)
 
-    async def process_message(self, request: OrchestratorRequest) -> OrchestratorResponse:
-        """Main entry point: process a user message through the agentic loop."""
+    async def process_message(
+        self, request: OrchestratorRequest,
+        execution_context: Optional[TrustedExecutionContext] = None,
+    ) -> OrchestratorResponse:
+        """Main entry point: process a user message through the agentic loop.
+
+        ``execution_context`` carries the trusted owner_id resolved by an
+        authenticated source. It is never taken from the request body or LLM
+        args. It is used as a local variable for this request only — never
+        stored as shared instance state.
+        """
         logger.info("Processing message from device '%s': %s...", request.device_id, request.message[:80])
+
+        # Trusted owner (when available) -- never from request body.
+        # IdentityRequiredError is NOT caught: if context is provided
+        # but has no owner, that is a valid anonymous session (owner_id=None).
+        # AttributeError is never silenced -- it would indicate a code defect.
+        _owner_id = execution_context.owner_id if execution_context is not None else None
 
         # Create or use existing session
         session_id = request.session_id
@@ -521,16 +565,18 @@ class Orchestrator:
             session_id = await self._conversation.create_session(
                 title=request.message[:50],
                 device_id=request.device_id,
+                owner_id=_owner_id,
             )
 
         # Handle confirmation/denial responses
         if request.confirmation_id:
-            # If caller provides explicit approval decision, apply it first
-            if request.approved is True:
-                self._confirmations.approve(request.confirmation_id)
-            elif request.approved is False:
-                self._confirmations.deny(request.confirmation_id)
-
+            pending = self._confirmations.get_pending(request.confirmation_id)
+            if pending is not None and pending.is_expired:
+                return OrchestratorResponse(
+                    session_id=session_id,
+                    response_text="Confirmation expired and was not executed.",
+                    needs_confirmation=False,
+                )
             cid_result = self._confirmations.consume(
                 request.confirmation_id,
                 session_id=session_id,
@@ -601,9 +647,10 @@ class Orchestrator:
             result = await self._tool_executor.execute_tool_call(
                 tool_name=cid_result["tool_name"],
                 arguments=cid_result["arguments"],
-                call_id=cid_result["call_id"] or "confirmed",
+                call_id=cid_result["call_id"],
                 operator_direct=True,
                 source="operator",
+                execution_context=execution_context,
             )
 
             await self._event_bus.publish(SystemEvent(
@@ -633,7 +680,7 @@ class Orchestrator:
             # one persisted result do we advance to the next LLM call — this
             # keeps the sequence valid for OpenAI-compatible providers.
             remaining_results, confirm = await self._resume_remaining_calls(
-                registry, cid_result, session_id,
+                registry, cid_result, session_id, execution_context,
             )
             results.extend(remaining_results)
             if confirm is not None:
@@ -661,8 +708,8 @@ class Orchestrator:
                 device_capabilities=request.device_capabilities,
                 available_tool_names=[t.function.name for t in tools],
             )
-            task_context = await self._build_task_context(session_id)
-            memory_context = await self._build_memory_context(cid_result["tool_name"])
+            task_context = await self._build_task_context(session_id, execution_context)
+            memory_context = await self._build_memory_context(cid_result["tool_name"], execution_context)
             messages = self._context_builder.build(
                 system_prompt=system_prompt,
                 conversation_messages=history,
@@ -710,8 +757,8 @@ class Orchestrator:
         history = await self._conversation.get_context_window(session_id)
 
         # Build task context and memory context (Phase 15.2)
-        task_context = await self._build_task_context(session_id)
-        memory_context = await self._build_memory_context(request.message)
+        task_context = await self._build_task_context(session_id, execution_context)
+        memory_context = await self._build_memory_context(request.message, execution_context)
 
         # Build system prompt. Names come from the exact tool definitions
         # sent to the provider (already visibility-filtered) — never from
@@ -814,7 +861,7 @@ class Orchestrator:
                 ]
                 outcome = await self._process_single_call(
                     registry, tc.function.name, tc.function.arguments, tc.id,
-                    session_id, remaining,
+                    session_id, remaining, execution_context,
                 )
                 if outcome["action"] == "confirm":
                     return OrchestratorResponse(
@@ -851,8 +898,14 @@ class Orchestrator:
 
     async def stream_message(
         self, request: OrchestratorRequest,
+        execution_context: Optional[TrustedExecutionContext] = None,
     ) -> AsyncGenerator[OrchestratorStreamEvent, None]:
         """Stream orchestrator processing as structured events.
+
+        ``execution_context`` carries the trusted owner_id resolved by an
+        authenticated source. When None, no trusted owner context is
+        available for this request. It is used as a local variable for
+        this request only — never stored as shared instance state.
 
         Mirrors process_message turn for turn (same policy gates, same
         persistence, same confirmation flow) but emits text as live
@@ -862,7 +915,7 @@ class Orchestrator:
         path creates no background tasks, so nothing can leak.
         """
         try:
-            async for event in self._stream_message_inner(request):
+            async for event in self._stream_message_inner(request, execution_context):
                 yield event
         except asyncio.CancelledError:
             logger.info("Chat stream cancelled (client disconnect)")
@@ -876,12 +929,22 @@ class Orchestrator:
                 OrchestratorMessageType.DONE, error=f"Streaming failed: {str(e)}",
             )
 
-    async def _stream_confirmation_resume(self, request: OrchestratorRequest, session_id: str):
+    async def _stream_confirmation_resume(self, request: OrchestratorRequest, session_id: str,
+                                          execution_context: Optional[TrustedExecutionContext] = None):
         """Stream the confirmation approve/deny resume path."""
-        if request.approved is True:
-            self._confirmations.approve(request.confirmation_id)
-        elif request.approved is False:
-            self._confirmations.deny(request.confirmation_id)
+        # Approval is resolved by the SERVER operator route. This request may
+        # carry the legacy field for compatibility, but it is never trusted.
+        pending = self._confirmations.get_pending(request.confirmation_id)
+        if pending is not None and pending.is_expired:
+            message = "Confirmation expired and was not executed."
+            yield self._stream_event(
+                OrchestratorMessageType.CONFIRMATION_EXPIRED,
+                confirmation_id=request.confirmation_id, session_id=session_id,
+            )
+            yield self._stream_event(
+                OrchestratorMessageType.DONE, session_id=session_id, error=message,
+            )
+            return
 
         cid_result = self._confirmations.consume(request.confirmation_id, session_id=session_id)
 
@@ -890,6 +953,17 @@ class Orchestrator:
             yield self._stream_event(OrchestratorMessageType.ERROR, message=message, session_id=session_id)
             yield self._stream_event(OrchestratorMessageType.DONE, session_id=session_id, error=message)
             return
+
+        confirmation_event = (
+            OrchestratorMessageType.CONFIRMATION_APPROVED
+            if cid_result["approved"]
+            else OrchestratorMessageType.CONFIRMATION_DENIED
+        )
+        yield self._stream_event(
+            confirmation_event,
+            confirmation_id=request.confirmation_id,
+            tool_name=cid_result["tool_name"], session_id=session_id,
+        )
 
         registry, tools = await self._build_tools_list(query=cid_result["tool_name"])
 
@@ -901,7 +975,7 @@ class Orchestrator:
             ))
             # Siblings run before the denial text is persisted (see below).
             remaining_results = []
-            async for item in self._drain_remaining_stream(registry, cid_result, session_id, remaining_results):
+            async for item in self._drain_remaining_stream(registry, cid_result, session_id, remaining_results, execution_context):
                 if isinstance(item, dict):
                     async for event in self._emit_waiting_confirmation(item, session_id):
                         yield event
@@ -921,9 +995,10 @@ class Orchestrator:
         result = await self._tool_executor.execute_tool_call(
             tool_name=cid_result["tool_name"],
             arguments=cid_result["arguments"],
-            call_id=cid_result["call_id"] or "confirmed",
+            call_id=cid_result["call_id"],
             operator_direct=True,
             source="operator",
+            execution_context=execution_context,
         )
         await self._event_bus.publish(SystemEvent(
             event_type=EventType.TOOL_RESULT,
@@ -990,12 +1065,13 @@ class Orchestrator:
             response_text=final_text, iterations_used=1,
         )
 
-    async def _drain_remaining_stream(self, registry, cid_result, session_id, results):
+    async def _drain_remaining_stream(self, registry, cid_result, session_id, results,
+                                      execution_context: Optional[TrustedExecutionContext] = None):
         """Process resume-remaining calls, yielding live stream events.
 
         Appends executed results to `results`. Yields stream events as calls
         complete. Yields the confirm outcome dict (not an event) when another
-        call needs confirmation — the caller emits waiting_confirmation.
+        call needs confirmation - the caller emits waiting_confirmation.
         """
         remaining = cid_result.get("remaining_calls") or []
         for pos, item in enumerate(remaining):
@@ -1005,7 +1081,7 @@ class Orchestrator:
             )
             outcome = await self._process_single_call(
                 registry, item["tool_name"], item["arguments"], item["call_id"],
-                session_id, remaining[pos + 1:],
+                session_id, remaining[pos + 1:], execution_context,
             )
             if outcome["action"] == "confirm":
                 yield outcome
@@ -1030,7 +1106,9 @@ class Orchestrator:
         yield self._stream_event(
             OrchestratorMessageType.WAITING_CONFIRMATION,
             confirmation_id=confirm["confirmation_id"], tool_name=confirm["tool_name"],
+            arguments=confirm.get("arguments", {}),
             security_level=confirm["security_level"], reason=confirm["reason"],
+            confirmation_details=confirm.get("confirmation_details", ""),
             session_id=session_id,
         )
         yield self._stream_event(
@@ -1038,7 +1116,8 @@ class Orchestrator:
             needs_confirmation=True, confirmation_id=confirm["confirmation_id"],
         )
 
-    async def _stream_message_inner(self, request: OrchestratorRequest):
+    async def _stream_message_inner(self, request: OrchestratorRequest,
+                                    execution_context: Optional[TrustedExecutionContext] = None):
         """Core streaming agentic loop (see stream_message)."""
         session_id = request.session_id
         if not session_id:
@@ -1049,7 +1128,7 @@ class Orchestrator:
         yield self._stream_event(OrchestratorMessageType.START, session_id=session_id)
 
         if request.confirmation_id:
-            async for event in self._stream_confirmation_resume(request, session_id):
+            async for event in self._stream_confirmation_resume(request, session_id, execution_context):
                 yield event
             return
 
@@ -1063,8 +1142,8 @@ class Orchestrator:
         ))
 
         history = await self._conversation.get_context_window(session_id)
-        task_context = await self._build_task_context(session_id)
-        memory_context = await self._build_memory_context(request.message)
+        task_context = await self._build_task_context(session_id, execution_context)
+        memory_context = await self._build_memory_context(request.message, execution_context)
         registry, tools = await self._build_tools_list(query=request.message)
         system_prompt = build_system_prompt(
             device_id=request.device_id,
@@ -1162,7 +1241,7 @@ class Orchestrator:
                 )
                 outcome = await self._process_single_call(
                     registry, tc.function.name, tc.function.arguments, tc.id,
-                    session_id, remaining,
+                    session_id, remaining, execution_context,
                 )
                 if outcome["action"] == "confirm":
                     async for event in self._emit_waiting_confirmation(outcome, session_id):

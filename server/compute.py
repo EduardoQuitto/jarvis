@@ -9,6 +9,7 @@
 No queue, no scheduler, no workers. Timeouts reuse the LLM budget.
 """
 
+import asyncio
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
@@ -19,6 +20,9 @@ from core.device.registry import DeviceRegistry
 from core.logger import get_logger
 
 logger = get_logger("jarvis.server.compute")
+
+# Timeout for compute node selection to prevent indefinite hangs
+COMPUTE_NODE_SELECTION_TIMEOUT = 5.0
 
 
 class ComputeUnavailable(Exception):
@@ -132,26 +136,48 @@ async def forward_chat_send(
     payload: Dict[str, Any], node: Optional[Device] = None,
 ) -> Dict[str, Any]:
     """Forward POST /api/chat/send to the selected CORE. Raises on failure."""
-    node = node or await select_compute_node()
-    if node is None:
-        raise ComputeUnavailable("No eligible compute CORE is online.")
-    url = f"{compute_base_url(node)}/internal/chat/send"
+    # Overall gateway timeout to prevent indefinite hangs (shorter than LLM timeout)
+    GATEWAY_TIMEOUT = 10.0
+    # Use shorter HTTP timeout for gateway to ensure fast failover
+    GATEWAY_HTTP_TIMEOUT = 10.0
+    
+    async def _do_forward() -> Dict[str, Any]:
+        # Resolve compute node with timeout
+        try:
+            resolved_node = await asyncio.wait_for(
+                select_compute_node(), timeout=COMPUTE_NODE_SELECTION_TIMEOUT
+            )
+        except asyncio.TimeoutError:
+            raise ComputeUnavailable(
+                "Compute node selection timed out; no eligible CORE available."
+            )
+        
+        if resolved_node is None:
+            raise ComputeUnavailable("No eligible compute CORE is online.")
+        
+        url = f"{compute_base_url(resolved_node)}/internal/chat/send"
+        # The payload should already contain owner_id from the request
+        try:
+            async with httpx.AsyncClient(timeout=GATEWAY_HTTP_TIMEOUT) as client:
+                response = await client.post(url, headers=_forward_headers(), json=payload)
+        except httpx.TimeoutException as e:
+            raise ComputeUnavailable(f"Compute node timed out: {e}") from e
+        except (httpx.ConnectError, httpx.NetworkError) as e:
+            raise ComputeUnavailable(f"Compute node unreachable: {e}") from e
+        if response.status_code >= 400:
+            raise ComputeUnavailable(
+                f"Compute node returned HTTP {response.status_code}.",
+                status_code=response.status_code,
+            )
+        try:
+            return response.json()
+        except Exception as e:
+            raise ComputeUnavailable(f"Compute node returned invalid JSON: {e}") from e
+        
     try:
-        async with httpx.AsyncClient(timeout=_forward_timeout()) as client:
-            response = await client.post(url, headers=_forward_headers(), json=payload)
-    except httpx.TimeoutException as e:
-        raise ComputeUnavailable(f"Compute node timed out: {e}") from e
-    except (httpx.ConnectError, httpx.NetworkError) as e:
-        raise ComputeUnavailable(f"Compute node unreachable: {e}") from e
-    if response.status_code >= 400:
-        raise ComputeUnavailable(
-            f"Compute node returned HTTP {response.status_code}.",
-            status_code=response.status_code,
-        )
-    try:
-        return response.json()
-    except Exception as e:
-        raise ComputeUnavailable(f"Compute node returned invalid JSON: {e}") from e
+        return await asyncio.wait_for(_do_forward(), timeout=GATEWAY_TIMEOUT)
+    except asyncio.TimeoutError:
+        raise ComputeUnavailable("Gateway operation timed out; no eligible CORE available.")
 
 
 async def forward_chat_stream(
@@ -163,21 +189,51 @@ async def forward_chat_stream(
     aclose, so client disconnects leave no orphan upstream connection.
     Raises ComputeUnavailable before the first byte when no CORE is online;
     mid-stream transport failures propagate to the caller.
+
+    Uses asyncio.timeout() (Python 3.11+) for a wall-clock cap on the
+    entire stream, since asyncio.wait_for() is not compatible with async
+    generators.
     """
-    node = node or await select_compute_node()
-    if node is None:
-        raise ComputeUnavailable("No eligible compute CORE is online.")
-    url = f"{compute_base_url(node)}/internal/chat/stream"
+    # Overall gateway timeout — applied via asyncio.timeout() on the entire
+    # streaming block. asyncio.wait_for() cannot wrap an async generator.
+    GATEWAY_TIMEOUT = 10.0
+    # Per-request HTTP client timeout for the upstream CORE connection.
+    GATEWAY_HTTP_TIMEOUT = 10.0
+
     try:
-        async with httpx.AsyncClient(timeout=_forward_timeout()) as client:
-            async with client.stream("POST", url, headers=_forward_headers(), json=payload) as response:
-                if response.status_code >= 400:
-                    raise ComputeUnavailable(
-                        f"Compute node returned HTTP {response.status_code}.",
-                        status_code=response.status_code,
-                    )
-                async for chunk in response.aiter_bytes():
-                    yield chunk
+        # Resolve compute node first (with its own timeout).
+        try:
+            resolved_node = await asyncio.wait_for(
+                select_compute_node(), timeout=COMPUTE_NODE_SELECTION_TIMEOUT
+            )
+        except asyncio.TimeoutError:
+            raise ComputeUnavailable(
+                "Compute node selection timed out; no eligible CORE available."
+            )
+
+        if resolved_node is None:
+            raise ComputeUnavailable("No eligible compute CORE is online.")
+
+        url = f"{compute_base_url(resolved_node)}/internal/chat/stream"
+
+        # asyncio.timeout() is compatible with async generators (Python 3.11+).
+        try:
+            async with asyncio.timeout(GATEWAY_TIMEOUT):
+                async with httpx.AsyncClient(timeout=GATEWAY_HTTP_TIMEOUT) as client:
+                    async with client.stream(
+                        "POST", url, headers=_forward_headers(), json=payload
+                    ) as response:
+                        if response.status_code >= 400:
+                            raise ComputeUnavailable(
+                                f"Compute node returned HTTP {response.status_code}.",
+                                status_code=response.status_code,
+                            )
+                        async for chunk in response.aiter_bytes():
+                            yield chunk
+        except asyncio.TimeoutError:
+            raise ComputeUnavailable(
+                "Gateway stream timed out; compute CORE did not respond in time."
+            )
     except ComputeUnavailable:
         raise
     except httpx.TimeoutException as e:

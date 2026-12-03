@@ -4,9 +4,10 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from core.execution_context import TrustedExecutionContext
 from core.mcp.server import get_mcp_server
 from core.logger import get_logger
-from security.auth import optional_node_auth
+from security.auth import DeviceIdentity, require_device_identity, require_owned_device_identity
 
 logger = get_logger("jarvis.api.mcp")
 
@@ -23,26 +24,34 @@ class MCPRequest(BaseModel):
 @router.post("/", response_model=Dict[str, Any])
 async def handle_mcp_request(
     request: MCPRequest,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
-    """Handle an MCP JSON-RPC 2.0 request."""
+    """Handle an MCP JSON-RPC 2.0 request with trusted owner context."""
     try:
+        ctx = TrustedExecutionContext(
+            device_id=identity.device_id,
+            descriptor=identity.descriptor,
+            owner_id=identity.owner_id,
+        )
         server = get_mcp_server()
-        result = await server.handle_request({
-            "jsonrpc": request.jsonrpc,
-            "method": request.method,
-            "params": request.params,
-            "id": request.id,
-        })
+        result = await server.handle_request(
+            {
+                "jsonrpc": request.jsonrpc,
+                "method": request.method,
+                "params": request.params,
+                "id": request.id,
+            },
+            execution_context=ctx,
+        )
         return result
     except Exception as e:
         logger.error("MCP request error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/tools")
 async def list_mcp_tools(
-    _token: str = Depends(optional_node_auth),
+    _identity: DeviceIdentity = Depends(require_device_identity),
 ) -> Dict[str, Any]:
     """List all available MCP tools."""
     try:
@@ -56,4 +65,4 @@ async def list_mcp_tools(
         return result.get("result", {})
     except Exception as e:
         logger.error("MCP tools list error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")

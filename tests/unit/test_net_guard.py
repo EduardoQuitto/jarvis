@@ -14,7 +14,10 @@ class TestNetGuard:
     """Net guard blocks private/loopback/link-local URLs."""
 
     def test_http_allowed(self):
-        url = validate_url("https://example.com")
+        # Mock DNS resolution so the test works in sandboxed/no-network environments.
+        with patch("security.net_guard.socket.getaddrinfo") as mock_dns:
+            mock_dns.return_value = [(socket.AF_INET, 0, 0, "", ("93.184.216.34", 0))]
+            url = validate_url("https://example.com")
         assert url == "https://example.com"
 
     def test_ftp_blocked(self):

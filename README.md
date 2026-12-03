@@ -19,7 +19,7 @@ Conheça a visão do produto, exemplos de utilização, integrações residencia
 
 ## Current Status
 
-**v0.6.2** (current) — **Phase 10 complete** (Security & Execution Boundary Hardening), operational CORE ↔ SERVER bridge, **Fase 11 complete** (real-time SSE streaming), **Fase 12 complete** (Central Server & Central State Authority: SERVER = gateway + source of truth, CORE = compute plane; Gemini key lives only on the SERVER relay), **Fase 15 complete** (Home Assistant SERVER-only integration, validated against a real server with Google Home voice control), **Fase 15.1 complete** (13 GREEN utility tools: network, notifications, filesystem, security, math, diagnostics) and **Fase 15.2 complete** (Context Architecture: provider-aware budget, deterministic tool selection, history compaction, per-call context rebuild; next is Fase 16 Local Voice Pipeline).
+**v0.7.5** (current) — **Security & Production Hardening + Stabilization complete** (`TrustedExecutionContext` owner/anonymous session isolation, operator authentication, SQLite schema v3 migration & indexes, TLS fail-closed enforcement with Uvicorn `ssl_context_factory` CLI support, keyring multi-backend, rate limiting, secret redaction, gateway 503/timeout hardening, and full test suite stabilization), building on **Patch 1A** (Device Identity & Trusted Gateway), **Phase 10** (Security & Execution Boundary Hardening), operational CORE ↔ SERVER bridge, **Fase 11** (real-time SSE streaming), **Fase 12** (Central Server & Central State Authority), **Fase 15** (Home Assistant SERVER-only integration), **Fase 15.1** (13 GREEN utility tools), and **Fase 15.2** (Context Architecture; next is Fase 16 Local Voice Pipeline).
 
 ### Implemented
 

@@ -16,7 +16,8 @@ from core.contracts.orchestrator import (
 from core.orchestrator.engine import Orchestrator
 from core.llm.factory import create_llm_provider, create_router
 from core.logger import get_logger
-from security.auth import optional_node_auth
+from security.auth import require_node_auth, require_operator_auth, require_owned_device_identity, DeviceIdentity
+from core.execution_context import TrustedExecutionContext
 from server.compute import (
     ComputeUnavailable,
     forward_chat_send,
@@ -40,10 +41,10 @@ def _get_orchestrator() -> Orchestrator:
     return _orchestrator
 
 
-async def stream_orchestrator_events(orchestrator: Orchestrator, orch_request: OrchestratorRequest):
+async def stream_orchestrator_events(orchestrator: Orchestrator, orch_request: OrchestratorRequest, execution_context: TrustedExecutionContext):
     """Yield SSE frames for one orchestrator stream (shared by chat and internal routes)."""
     try:
-        async for event in orchestrator.stream_message(orch_request):
+        async for event in orchestrator.stream_message(orch_request, execution_context=execution_context):
             yield f"event: {event.event_type.value.lower()}\ndata: {json.dumps(event.data, default=str)}\n\n"
     except asyncio.CancelledError:
         # Normal client disconnect: not a system error, just stop.
@@ -62,6 +63,7 @@ class ChatRequest(BaseModel):
     device_id: str = Field(default="api", description="Device ID")
     confirmation_id: Optional[str] = Field(default=None, description="Confirmation ID if responding to a pending confirmation")
     approved: Optional[bool] = Field(default=None, description="Whether the confirmation is approved (None = not a confirmation response)")
+    owner_id: Optional[str] = Field(default=None, description="Owner ID resolved by SERVER")
 
 
 class ChatResponse(BaseModel):
@@ -99,7 +101,7 @@ def _to_chat_response(result: OrchestratorResponse) -> ChatResponse:
 @router.post("/send", response_model=ChatResponse)
 async def send_message(
     request: ChatRequest,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> ChatResponse:
     """Send a message to the JARVIS orchestrator.
 
@@ -112,7 +114,7 @@ async def send_message(
             try:
                 data = await forward_chat_send(request.model_dump())
             except ComputeUnavailable as e:
-                raise HTTPException(status_code=503, detail=str(e))
+                raise HTTPException(status_code=503, detail=f"No compute CORE available: {e.message}")
             return ChatResponse(**data)
 
         orchestrator = _get_orchestrator()
@@ -121,17 +123,23 @@ async def send_message(
             session_id=request.session_id,
             device_id=request.device_id,
             confirmation_id=request.confirmation_id,
-            approved=request.approved,
+            # approved não é aceito aqui: aprovação só ocorre via
+            # POST /api/chat/confirm com require_operator_auth.
+            approved=None,
         )
 
-        result = await orchestrator.process_message(orch_request)
+        result = await orchestrator.process_message(orch_request, execution_context=TrustedExecutionContext(
+            device_id=identity.device_id,
+            descriptor=identity.descriptor,
+            owner_id=identity.owner_id,
+        ))
         return _to_chat_response(result)
 
     except HTTPException:
         raise
     except Exception as e:
         logger.error("Chat error: %s", str(e))
-        raise HTTPException(status_code=500, detail=f"Chat processing failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 class ChatStreamRequest(BaseModel):
@@ -140,12 +148,13 @@ class ChatStreamRequest(BaseModel):
     device_id: str = Field(default="api", description="Device ID")
     confirmation_id: Optional[str] = Field(default=None, description="Confirmation ID if responding to a pending confirmation")
     approved: Optional[bool] = Field(default=None, description="Whether the confirmation is approved (None = not a confirmation response)")
+    owner_id: Optional[str] = Field(default=None, description="Owner ID resolved by SERVER")
 
 
 @router.post("/stream")
 async def stream_message(
     request: ChatStreamRequest,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> StreamingResponse:
     """Stream orchestrator processing as Server-Sent Events (Phase 11).
 
@@ -162,7 +171,7 @@ async def stream_message(
                 raise ComputeUnavailable("No eligible compute CORE is online.")
             proxy = forward_chat_stream(request.model_dump(), node=node)
         except ComputeUnavailable as e:
-            raise HTTPException(status_code=503, detail=str(e))
+            raise HTTPException(status_code=503, detail=f"No compute CORE available: {e.message}")
         return StreamingResponse(proxy, media_type="text/event-stream")
 
     orchestrator = _get_orchestrator()
@@ -171,11 +180,17 @@ async def stream_message(
         session_id=request.session_id,
         device_id=request.device_id,
         confirmation_id=request.confirmation_id,
-        approved=request.approved,
+        # approved não é aceito aqui: aprovação só ocorre via
+        # POST /api/chat/confirm com require_operator_auth.
+        approved=None,
     )
 
     return StreamingResponse(
-        stream_orchestrator_events(orchestrator, orch_request),
+        stream_orchestrator_events(orchestrator, orch_request, execution_context=TrustedExecutionContext(
+            device_id=identity.device_id,
+            descriptor=identity.descriptor,
+            owner_id=identity.owner_id,
+        )),
         media_type="text/event-stream",
     )
 
@@ -188,23 +203,50 @@ class ConfirmRequest(BaseModel):
 @router.post("/confirm")
 async def confirm_action(
     request: ConfirmRequest,
-    _token: str = Depends(optional_node_auth),
+    _token: str = Depends(require_operator_auth),
 ) -> Dict[str, Any]:
-    """Approve or deny a pending confirmation."""
-    from core.orchestrator.confirmation import get_confirmation_manager
+    """Approve or deny a pending confirmation.
 
-    manager = get_confirmation_manager()
-    if request.approved:
-        manager.approve(request.confirmation_id)
-    else:
-        manager.deny(request.confirmation_id)
+    Approval/denial is a server-side administrative operation, exclusive to an
+    operator authenticated with JARVIS_OPERATOR_TOKEN. It persists directly to
+    the central SQLite store via the shared domain service
+    (``resolve_confirmation_in_store``) — no HTTP round-trip back to this
+    SERVER. The local RAM cache is synced afterwards; the central store remains
+    the source of truth. The CORE never calls approve/deny and never receives
+    the operator token.
+    """
+    import time
+    from memory.sqlite_provider import SQLiteMemoryProvider
+    from core.network.central_state_client import CentralStateError
 
-    return {"status": "confirmed" if request.approved else "denied"}
+    try:
+        memory = SQLiteMemoryProvider()
+        await memory.initialize()
+        row = await memory.get_confirmation(request.confirmation_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Confirmation not found")
+        ok = await memory.resolve_confirmation(
+            request.confirmation_id, approved=request.approved, now=time.time(),
+        )
+        await memory.close()
+        if not ok:
+            raise HTTPException(
+                status_code=409,
+                detail="Confirmation already resolved, consumed or expired",
+            )
+        return {"status": "confirmed" if request.approved else "denied"}
+    except HTTPException:
+        raise
+    except CentralStateError:
+        raise HTTPException(status_code=503, detail="Confirmation state unavailable")
+    except Exception as e:
+        logger.error("Resolve confirmation error: %s", str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/confirm/pending")
 async def list_pending_confirmations(
-    _token: str = Depends(optional_node_auth),
+    _token: str = Depends(require_node_auth),
 ) -> List[Dict[str, Any]]:
     """List all pending confirmation requests."""
     from core.orchestrator.confirmation import get_confirmation_manager

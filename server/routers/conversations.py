@@ -1,16 +1,17 @@
 """Conversations API Router — central conversation persistence (/api/conversations).
 
 Reuses the existing SQLite schema (conversations + conversation_messages).
-No new database, no duplicated persistence logic.
+Enforces strict owner_id or anon_session_id isolation via TrustedExecutionContext.
 """
 
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from core.execution_context import TrustedExecutionContext
 from memory.sqlite_provider import SQLiteMemoryProvider
 from core.logger import get_logger
-from security.auth import optional_node_auth
+from security.auth import require_conversation_identity
 
 logger = get_logger("jarvis.api.conversations")
 
@@ -43,29 +44,37 @@ class ConversationMessageRequest(BaseModel):
 @router.post("/", response_model=Dict[str, Any])
 async def create_conversation(
     request: ConversationCreateRequest,
-    _token: str = Depends(optional_node_auth),
+    ctx: TrustedExecutionContext = Depends(require_conversation_identity),
 ) -> Dict[str, Any]:
-    """Create a new conversation session."""
+    """Create a new conversation session scoped to the authenticated identity."""
     try:
         memory = _get_memory()
         await memory.create_conversation(
-            request.conversation_id, title=request.title, device_id=request.device_id,
+            request.conversation_id,
+            title=request.title,
+            device_id=ctx.device_id or request.device_id,
+            owner_id=ctx.owner_id,
+            anon_session_id=ctx.anon_session_id,
         )
         return {"id": request.conversation_id, "created": True}
     except Exception as e:
         logger.error("Create conversation error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
 async def list_conversations(
     limit: int = 20,
-    _token: str = Depends(optional_node_auth),
+    ctx: TrustedExecutionContext = Depends(require_conversation_identity),
 ) -> List[Dict[str, Any]]:
-    """List recent conversations."""
+    """List recent conversations belonging to the authenticated identity."""
     try:
         memory = _get_memory()
-        rows = await memory.list_conversations(limit=limit)
+        rows = await memory.list_conversations(
+            limit=limit,
+            owner_id=ctx.owner_id,
+            anon_session_id=ctx.anon_session_id,
+        )
         return [
             {
                 "id": r["id"],
@@ -77,18 +86,22 @@ async def list_conversations(
         ]
     except Exception as e:
         logger.error("List conversations error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/{conversation_id}", response_model=Dict[str, Any])
 async def get_conversation(
     conversation_id: str,
-    _token: str = Depends(optional_node_auth),
+    ctx: TrustedExecutionContext = Depends(require_conversation_identity),
 ) -> Dict[str, Any]:
-    """Get a conversation session."""
+    """Get a conversation session if owned by the authenticated identity."""
     try:
         memory = _get_memory()
-        rows = await memory.list_conversations(limit=1000)
+        rows = await memory.list_conversations(
+            limit=1000,
+            owner_id=ctx.owner_id,
+            anon_session_id=ctx.anon_session_id,
+        )
         match = next((r for r in rows if r["id"] == conversation_id), None)
         if match is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
@@ -102,22 +115,31 @@ async def get_conversation(
         raise
     except Exception as e:
         logger.error("Get conversation error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/{conversation_id}/messages", response_model=List[Dict[str, Any]])
 async def get_conversation_messages(
     conversation_id: str,
     limit: int = 50,
-    _token: str = Depends(optional_node_auth),
+    ctx: TrustedExecutionContext = Depends(require_conversation_identity),
 ) -> List[Dict[str, Any]]:
-    """Get recent messages of a conversation, oldest first."""
+    """Get recent messages of a conversation owned by the authenticated identity."""
     try:
         memory = _get_memory()
-        rows = await memory.get_conversation_history(conversation_id, limit=limit)
+        rows = await memory.get_conversation_history(
+            conversation_id,
+            limit=limit,
+            owner_id=ctx.owner_id,
+            anon_session_id=ctx.anon_session_id,
+        )
         if not rows:
-            # Distinguish unknown conversation from an empty one
-            all_rows = await memory.list_conversations(limit=1000)
+            # Distinguish unknown/unauthorized conversation from an empty one
+            all_rows = await memory.list_conversations(
+                limit=1000,
+                owner_id=ctx.owner_id,
+                anon_session_id=ctx.anon_session_id,
+            )
             if not any(r["id"] == conversation_id for r in all_rows):
                 raise HTTPException(status_code=404, detail="Conversation not found")
         return [
@@ -135,16 +157,16 @@ async def get_conversation_messages(
         raise
     except Exception as e:
         logger.error("Get conversation messages error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/{conversation_id}/messages", response_model=Dict[str, Any])
 async def append_conversation_message(
     conversation_id: str,
     request: ConversationMessageRequest,
-    _token: str = Depends(optional_node_auth),
+    ctx: TrustedExecutionContext = Depends(require_conversation_identity),
 ) -> Dict[str, Any]:
-    """Append one message, preserving tool-call sequence fields verbatim."""
+    """Append one message, enforcing ownership."""
     try:
         memory = _get_memory()
         await memory.append_conversation_message(
@@ -154,8 +176,12 @@ async def append_conversation_message(
             tool_calls_json=request.tool_calls_json,
             tool_call_id=request.tool_call_id,
             name=request.name,
+            owner_id=ctx.owner_id,
+            anon_session_id=ctx.anon_session_id,
         )
         return {"stored": True, "conversation_id": conversation_id}
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Conversation not found")
     except Exception as e:
         logger.error("Append conversation message error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")

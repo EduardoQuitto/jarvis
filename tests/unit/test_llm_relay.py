@@ -242,22 +242,31 @@ async def test_memory_tool_falls_back_local_when_not_required(monkeypatch):
     from tools.builtin.memory_tool import SearchMemoryTool
     from tools.registry import ToolRegistry
     from core.network.central_state_client import CentralStateError
+    from core.execution_context import TrustedExecutionContext
+    from core.config import TrustedDeviceConfig
 
-    async def _failing_search(query, limit=10):
+    async def _failing_search(query, owner_id=None, limit=10):
         raise CentralStateError("down", kind="connection")
 
     class _FailingCentral:
-        async def search_memory(self, query, limit=10):
-            return await _failing_search(query, limit)
+        async def search_memory(self, query, *, owner_id=None, limit=10):
+            return await _failing_search(query, owner_id=owner_id, limit=limit)
 
     import tools.builtin.memory_tool as memory_tool_mod
     monkeypatch.setattr(memory_tool_mod, "get_memory_provider", lambda: _FailingCentral())
     monkeypatch.setenv("JARVIS_CENTRAL_STATE_REQUIRED", "false")
     reset_settings()
 
+    ctx = TrustedExecutionContext(
+        device_id="dev-1",
+        descriptor=TrustedDeviceConfig(owner_id="owner-test"),
+        owner_id="owner-test",
+    )
     registry = ToolRegistry()
     registry.register(SearchMemoryTool())
-    result = await registry.execute_tool("search_memory", {"query": "anything"}, source="operator")
+    result = await registry.execute_tool(
+        "search_memory", {"query": "anything"}, source="operator", execution_context=ctx,
+    )
     # Explicit local fallback: succeeds (possibly empty), never a fake answer
     assert result.success is True
 
@@ -267,9 +276,11 @@ async def test_memory_tool_fails_explicitly_when_required(monkeypatch):
     from tools.builtin.memory_tool import SearchMemoryTool
     from tools.registry import ToolRegistry
     from core.network.central_state_client import CentralStateError
+    from core.execution_context import TrustedExecutionContext
+    from core.config import TrustedDeviceConfig
 
     class _FailingCentral:
-        async def search_memory(self, query, limit=10):
+        async def search_memory(self, query, *, owner_id=None, limit=10):
             raise CentralStateError("central memory down", kind="connection")
 
     import tools.builtin.memory_tool as memory_tool_mod
@@ -277,8 +288,15 @@ async def test_memory_tool_fails_explicitly_when_required(monkeypatch):
     monkeypatch.setenv("JARVIS_CENTRAL_STATE_REQUIRED", "true")
     reset_settings()
 
+    ctx = TrustedExecutionContext(
+        device_id="dev-1",
+        descriptor=TrustedDeviceConfig(owner_id="owner-test"),
+        owner_id="owner-test",
+    )
     registry = ToolRegistry()
     registry.register(SearchMemoryTool())
-    result = await registry.execute_tool("search_memory", {"query": "anything"}, source="operator")
+    result = await registry.execute_tool(
+        "search_memory", {"query": "anything"}, source="operator", execution_context=ctx,
+    )
     assert result.success is False
     assert "central" in result.error.lower()

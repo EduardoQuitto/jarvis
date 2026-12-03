@@ -110,10 +110,22 @@ class TestChatAPIWithRouter:
     """Test the full HTTP → Router → Orchestrator → response flow."""
 
     @pytest.mark.asyncio
-    async def test_chat_send_with_router(self):
+    async def test_chat_send_with_router(self, monkeypatch):
+        import json
         from httpx import AsyncClient, ASGITransport
+        from core.config import get_settings
         from server.app import create_app
         import server.routers.chat as chat_module
+
+        monkeypatch.setenv("JARVIS_TRUSTED_DEVICES", json.dumps({
+            "dev-test": {"token": "tok-test-secret-111", "owner_id": "test-owner"},
+        }))
+        reset_settings()
+        settings = get_settings()
+        headers = {
+            "Authorization": f"Bearer {settings.api_key}",
+            "X-Device-Token": "tok-test-secret-111",
+        }
 
         # Patch the chat module's orchestrator
         mock_llm = MockLLMProvider()
@@ -129,6 +141,7 @@ class TestChatAPIWithRouter:
             response = await client.post(
                 "/api/chat/send",
                 json={"message": "Hello JARVIS via router"},
+                headers=headers,
             )
             assert response.status_code == 200
             data = response.json()

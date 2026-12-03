@@ -96,10 +96,11 @@ async def test_confirmation_flow_persists_without_duplicates():
             OrchestratorRequest(message="Abra a calculadora.", device_id="test-device")
         )
         assert first.needs_confirmation is True
+        assert orch._confirmations.approve(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(message="sim", session_id=first.session_id,
                                 device_id="test-device",
-                                confirmation_id=first.confirmation_id, approved=True)
+                                confirmation_id=first.confirmation_id)
         )
         assert second.tool_calls_made[0].success is True
 
@@ -132,10 +133,11 @@ async def test_denied_confirmation_closes_call_validly():
         first = await orch.process_message(
             OrchestratorRequest(message="Abra a calculadora.", device_id="test-device")
         )
+        assert orch._confirmations.deny(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(message="não", session_id=first.session_id,
                                 device_id="test-device",
-                                confirmation_id=first.confirmation_id, approved=False)
+                                confirmation_id=first.confirmation_id)
         )
         assert "denied" in second.response_text
 

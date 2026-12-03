@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from core.contracts.enums import ParamKind, SecurityLevel
 from core.contracts.tool import BaseTool, ToolResult
+from core.execution_context import TrustedExecutionContext
 
 
 class CreateTaskArgs(BaseModel):
@@ -37,7 +38,18 @@ class CreateTaskTool(BaseTool):
         "context": ParamKind.FREE_TEXT,
     }
 
-    async def execute(self, **kwargs: Any) -> ToolResult:
+    async def execute(
+        self,
+        _execution_context: Optional[TrustedExecutionContext] = None,
+        **kwargs: Any,
+    ) -> ToolResult:
+        if _execution_context is None or not _execution_context.has_owner:
+            return ToolResult.fail(
+                error="Trusted execution context with owner_id is required for create_task",
+                security_level=self.security_level,
+            )
+
+        owner_id = _execution_context.require_owner_id()
         objective = kwargs.get("objective", "")
         priority = kwargs.get("priority", "normal")
         context_str = kwargs.get("context")
@@ -61,6 +73,8 @@ class CreateTaskTool(BaseTool):
             objective=objective,
             context=context,
             priority=priority,
+            device_id=_execution_context.device_id,
+            owner_id=owner_id,
         )
 
         return ToolResult.ok(

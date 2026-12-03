@@ -115,8 +115,12 @@ def _api_client(app):
 
 
 @pytest.mark.asyncio
-async def test_confirmations_api_full_flow():
+async def test_confirmations_api_full_flow(monkeypatch):
     from server.app import create_app
+
+    monkeypatch.setenv("JARVIS_OPERATOR_TOKEN", "test-operator-secret-token")
+    reset_settings()
+    operator_headers = {"Authorization": "Bearer test-operator-secret-token"}
 
     app = create_app()
     client, headers = _api_client(app)
@@ -131,7 +135,7 @@ async def test_confirmations_api_full_flow():
         assert denied.status_code == 409
 
         resolved = (await client.post("/api/confirmations/confirm-1/resolve",
-                                      json={"approved": True}, headers=headers)).json()
+                                      json={"approved": True}, headers=operator_headers)).json()
         assert resolved["approved"] is True
 
         # Cross-session consume rejected
@@ -165,8 +169,12 @@ async def test_confirmations_api_full_flow():
 
 
 @pytest.mark.asyncio
-async def test_confirmations_api_denial_and_expiry():
+async def test_confirmations_api_denial_and_expiry(monkeypatch):
     from server.app import create_app
+
+    monkeypatch.setenv("JARVIS_OPERATOR_TOKEN", "test-operator-secret-token")
+    reset_settings()
+    operator_headers = {"Authorization": "Bearer test-operator-secret-token"}
 
     app = create_app()
     client, headers = _api_client(app)
@@ -174,7 +182,7 @@ async def test_confirmations_api_denial_and_expiry():
         await client.post("/api/confirmations/", json=_confirmation_payload("cid-d", "sess-d"),
                           headers=headers)
         await client.post("/api/confirmations/cid-d/resolve",
-                          json={"approved": False}, headers=headers)
+                          json={"approved": False}, headers=operator_headers)
         claimed = (await client.post("/api/confirmations/cid-d/consume",
                                      json={"session_id": "sess-d"}, headers=headers)).json()
         assert claimed["approved"] is False
@@ -189,7 +197,7 @@ async def test_confirmations_api_denial_and_expiry():
         await mem.create_confirmation(
             confirmation_id="cid-old", tool_name="echo", arguments_json="{}",
             created_at=time.time() - 1000.0, timeout_seconds=10.0)
-        cleaned = (await client.post("/api/confirmations/cleanup", headers=headers)).json()
+        cleaned = (await client.post("/api/confirmations/cleanup", headers=operator_headers)).json()
         assert cleaned["removed"] >= 1
 
 

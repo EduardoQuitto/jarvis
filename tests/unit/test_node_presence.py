@@ -76,7 +76,7 @@ def test_presence_config_defaults(monkeypatch):
     assert settings.server_heartbeat_interval == 30.0
     assert settings.node_advertise_ip == ""
     assert settings.node_advertise_port == 0
-    assert settings.device_token is None
+    assert settings.device_token == ""
     assert settings.trusted_devices == {}
 
 
@@ -129,6 +129,24 @@ def test_presence_interval_from_env(monkeypatch):
     reset_settings()
     manager = NodePresenceManager.from_settings(client=_StubClient())
     assert manager._interval == 10.0
+
+
+def test_heartbeat_interval_accepts_int_float_and_numeric_string():
+    from core.config import Settings
+
+    assert Settings(_env_file=None, server_heartbeat_interval=30).server_heartbeat_interval == 30.0
+    assert Settings(_env_file=None, server_heartbeat_interval=0.05).server_heartbeat_interval == 0.05
+    assert Settings(_env_file=None, server_heartbeat_interval="15.5").server_heartbeat_interval == 15.5
+    assert Settings(_env_file=None, server_heartbeat_interval="45").server_heartbeat_interval == 45.0
+
+
+@pytest.mark.parametrize("bad_value", [0, 0.0, -1, -0.5, 0.001, 86401.0, float("nan"), float("inf"), "not-a-number"])
+def test_heartbeat_interval_rejects_invalid_values(bad_value):
+    from pydantic import ValidationError
+    from core.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, server_heartbeat_interval=bad_value)
 
 
 # --- RemoteNodeClient: register_device / heartbeat ---

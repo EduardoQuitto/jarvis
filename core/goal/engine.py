@@ -30,6 +30,7 @@ class GoalEngine:
     def __init__(self, task_manager: Optional[TaskManager] = None):
         self._task_manager = task_manager or TaskManager()
         self._goals: Dict[str, Goal] = {}
+        self._goal_tasks: Dict[str, str] = {}
         self._event_bus = get_event_bus()
 
     async def create_goal(
@@ -40,6 +41,8 @@ class GoalEngine:
         success_criteria: Optional[List[str]] = None,
         conversation_id: Optional[str] = None,
         device_id: Optional[str] = None,
+        *,
+        owner_id: str
     ) -> Goal:
         """Create a new goal from a user request."""
         goal_id = f"goal-{uuid.uuid4().hex[:8]}"
@@ -64,8 +67,10 @@ class GoalEngine:
             priority=priority,
             conversation_id=conversation_id,
             device_id=device_id,
+            owner_id=owner_id,
         )
-        goal.plan_id = None  # Will be set when plan is created
+        self._goal_tasks[goal_id] = task.task_id
+        goal.plan_id = task.task_id  # Will be set when plan is created
 
         logger.info("Created goal %s: %s", goal_id, objective[:60])
 
@@ -98,7 +103,7 @@ class GoalEngine:
             data={"goal_id": goal_id, "plan_id": plan_id},
         ))
 
-    async def complete_goal(self, goal_id: str, result: str) -> GoalResult:
+    async def complete_goal(self, goal_id: str, result: str, *, owner_id: str) -> GoalResult:
         """Mark a goal as completed."""
         goal = self._goals.get(goal_id)
         if not goal:
@@ -110,8 +115,9 @@ class GoalEngine:
         goal.updated_at = datetime.now(timezone.utc)
 
         # Update task
-        if goal.plan_id:
-            await self._task_manager.complete_task(goal.plan_id, result)
+        task_id = self._goal_tasks.get(goal_id) or goal.plan_id
+        if task_id:
+            await self._task_manager.complete_task(task_id, result, owner_id=owner_id)
 
         logger.info("Completed goal %s: %s", goal_id, result[:60])
 
@@ -130,7 +136,7 @@ class GoalEngine:
             result=result,
         )
 
-    async def fail_goal(self, goal_id: str, error: str) -> GoalResult:
+    async def fail_goal(self, goal_id: str, error: str, *, owner_id: str) -> GoalResult:
         """Mark a goal as failed."""
         goal = self._goals.get(goal_id)
         if not goal:
@@ -142,8 +148,9 @@ class GoalEngine:
         goal.updated_at = datetime.now(timezone.utc)
 
         # Update task
-        if goal.plan_id:
-            await self._task_manager.fail_task(goal.plan_id, error)
+        task_id = self._goal_tasks.get(goal_id) or goal.plan_id
+        if task_id:
+            await self._task_manager.fail_task(task_id, error, owner_id=owner_id)
 
         logger.info("Failed goal %s: %s", goal_id, error[:60])
 
@@ -162,7 +169,7 @@ class GoalEngine:
             error=error,
         )
 
-    async def cancel_goal(self, goal_id: str) -> GoalResult:
+    async def cancel_goal(self, goal_id: str, *, owner_id: str) -> GoalResult:
         """Cancel a goal."""
         goal = self._goals.get(goal_id)
         if not goal:
@@ -173,8 +180,9 @@ class GoalEngine:
         goal.updated_at = datetime.now(timezone.utc)
 
         # Cancel task
-        if goal.plan_id:
-            await self._task_manager.cancel_task(goal.plan_id)
+        task_id = self._goal_tasks.get(goal_id) or goal.plan_id
+        if task_id:
+            await self._task_manager.cancel_task(task_id, owner_id=owner_id)
 
         logger.info("Cancelled goal %s", goal_id)
 

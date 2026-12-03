@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from memory.sqlite_provider import SQLiteMemoryProvider
 from core.logger import get_logger
-from security.auth import require_node_auth
+from security.auth import require_node_auth, require_operator_auth
 
 logger = get_logger("jarvis.api.confirmations")
 
@@ -102,7 +102,7 @@ async def create_confirmation(
         raise
     except Exception as e:
         logger.error("Create confirmation error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/pending", response_model=List[Dict[str, Any]])
@@ -116,7 +116,7 @@ async def list_pending_confirmations(
         return [_row_to_response(r) for r in rows]
     except Exception as e:
         logger.error("List pending confirmations error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/{confirmation_id}", response_model=Dict[str, Any])
@@ -135,14 +135,14 @@ async def get_confirmation(
         raise
     except Exception as e:
         logger.error("Get confirmation error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/{confirmation_id}/resolve", response_model=Dict[str, Any])
 async def resolve_confirmation(
     confirmation_id: str,
     request: ConfirmationResolveRequest,
-    _token: str = Depends(require_node_auth),
+    _operator_token: str = Depends(require_operator_auth),
 ) -> Dict[str, Any]:
     """Approve or deny a pending confirmation."""
     try:
@@ -163,7 +163,7 @@ async def resolve_confirmation(
         raise
     except Exception as e:
         logger.error("Resolve confirmation error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/{confirmation_id}/consume", response_model=Dict[str, Any])
@@ -195,12 +195,12 @@ async def consume_confirmation(
         raise
     except Exception as e:
         logger.error("Consume confirmation error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/cleanup", response_model=Dict[str, Any])
 async def cleanup_confirmations(
-    _token: str = Depends(require_node_auth),
+    _operator_token: str = Depends(require_operator_auth),
 ) -> Dict[str, Any]:
     """Delete consumed or expired confirmations."""
     try:
@@ -209,4 +209,4 @@ async def cleanup_confirmations(
         return {"removed": removed}
     except Exception as e:
         logger.error("Cleanup confirmations error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")

@@ -14,6 +14,7 @@ from core.contracts.enums import NodeRole
 from core.contracts.orchestrator import OrchestratorRequest
 from core.logger import get_logger
 from security.auth import require_node_auth
+from core.execution_context import TrustedExecutionContext
 from server.routers.chat import (
     ChatResponse,
     ChatStreamRequest,
@@ -45,19 +46,32 @@ async def internal_send(
     _require_compute_role()
     try:
         orchestrator = _get_orchestrator()
+        # Extract owner_id from request if present
+        owner_id = getattr(request, 'owner_id', None)
+        execution_context = None
+        if owner_id:
+            from core.execution_context import TrustedExecutionContext
+            from security.auth import DeviceIdentity, TrustedDeviceConfig
+            # Create a minimal execution context with owner_id
+            execution_context = TrustedExecutionContext(
+                device_id="internal",
+                descriptor=TrustedDeviceConfig(token="", owner_id=owner_id),
+                owner_id=owner_id,
+            )
         result = await orchestrator.process_message(
             OrchestratorRequest(
                 message=request.message,
                 session_id=request.session_id,
                 device_id=request.device_id,
                 confirmation_id=request.confirmation_id,
-                approved=request.approved,
-            )
+                approved=None,
+            ),
+            execution_context=execution_context,
         )
         return _to_chat_response(result)
     except Exception as e:
         logger.error("Internal chat error: %s", str(e))
-        raise HTTPException(status_code=500, detail=f"Internal chat failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/stream")
@@ -67,15 +81,25 @@ async def internal_stream(
 ) -> StreamingResponse:
     """Stream one orchestrator turn on this compute node (SSE)."""
     _require_compute_role()
+    owner_id = getattr(request, 'owner_id', None)
+    execution_context = None
+    if owner_id:
+        from core.execution_context import TrustedExecutionContext
+        from security.auth import DeviceIdentity, TrustedDeviceConfig
+        execution_context = TrustedExecutionContext(
+            device_id="internal",
+            descriptor=TrustedDeviceConfig(token="", owner_id=owner_id),
+            owner_id=owner_id,
+        )
     orchestrator = _get_orchestrator()
     orch_request = OrchestratorRequest(
         message=request.message,
         session_id=request.session_id,
         device_id=request.device_id,
         confirmation_id=request.confirmation_id,
-        approved=request.approved,
+        approved=None,
     )
     return StreamingResponse(
-        stream_orchestrator_events(orchestrator, orch_request),
+        stream_orchestrator_events(orchestrator, orch_request, execution_context=execution_context),
         media_type="text/event-stream",
     )

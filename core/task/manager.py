@@ -33,6 +33,7 @@ class TaskManager:
         priority: str = "normal",
         conversation_id: Optional[str] = None,
         device_id: Optional[str] = None,
+        *, owner_id: str
     ) -> Task:
         """Create a new task."""
         task_id = f"task-{uuid.uuid4().hex[:10]}"
@@ -44,6 +45,7 @@ class TaskManager:
             priority=priority,
             conversation_id=conversation_id,
             device_id=device_id,
+            owner_id=owner_id,
         )
         logger.info("Created task %s: %s", task_id, objective[:60])
 
@@ -63,15 +65,15 @@ class TaskManager:
             device_id=device_id,
         )
 
-    async def get_task(self, task_id: str) -> Optional[Task]:
+    async def get_task(self, task_id: str, *, owner_id: str) -> Optional[Task]:
         """Get a task by ID."""
         mem = self._get_memory()
-        row = await mem.get_task(task_id)
+        row = await mem.get_task(task_id, owner_id=owner_id)
         if not row:
             return None
         return self._row_to_task(row)
 
-    async def update_task(self, task_id: str, **fields) -> None:
+    async def update_task(self, task_id: str, *, owner_id: str, **fields) -> None:
         """Update task fields."""
         mem = self._get_memory()
         # Serialize complex fields
@@ -81,23 +83,23 @@ class TaskManager:
             fields["errors"] = json.dumps(fields["errors"])
         if "status" in fields and hasattr(fields["status"], "value"):
             fields["status"] = fields["status"].value
-        await mem.update_task(task_id, **fields)
+        await mem.update_task(task_id, owner_id=owner_id, **fields)
 
-    async def start_task(self, task_id: str) -> None:
+    async def start_task(self, task_id: str, *, owner_id: str) -> None:
         """Mark a task as running."""
         now = datetime.now(timezone.utc).isoformat()
-        await self.update_task(task_id, status=TaskStatus.RUNNING.value, started_at=now)
+        await self.update_task(task_id, owner_id=owner_id, status=TaskStatus.RUNNING.value, started_at=now)
         await get_event_bus().publish(SystemEvent(
             event_type=EventType.TASK_STARTED,
             source="task_manager",
             data={"task_id": task_id},
         ))
 
-    async def complete_task(self, task_id: str, result: str) -> None:
+    async def complete_task(self, task_id: str, result: str, *, owner_id: str) -> None:
         """Mark a task as completed."""
         now = datetime.now(timezone.utc).isoformat()
         await self.update_task(
-            task_id,
+            task_id, owner_id=owner_id,
             status=TaskStatus.COMPLETED.value,
             result=result,
             completed_at=now,
@@ -109,14 +111,14 @@ class TaskManager:
             data={"task_id": task_id, "result": result[:200]},
         ))
 
-    async def fail_task(self, task_id: str, error: str) -> None:
+    async def fail_task(self, task_id: str, error: str, *, owner_id: str) -> None:
         """Mark a task as failed."""
-        task = await self.get_task(task_id)
+        task = await self.get_task(task_id, owner_id=owner_id)
         errors = json.loads(task.errors) if task and isinstance(task.errors, str) and task.errors else (task.errors if task else [])
         errors.append(error)
         now = datetime.now(timezone.utc).isoformat()
         await self.update_task(
-            task_id,
+            task_id, owner_id=owner_id,
             status=TaskStatus.FAILED.value,
             errors=errors,
             completed_at=now,
@@ -127,45 +129,56 @@ class TaskManager:
             data={"task_id": task_id, "error": error},
         ))
 
-    async def cancel_task(self, task_id: str) -> None:
+    async def cancel_task(self, task_id: str, *, owner_id: str) -> None:
         """Cancel a task."""
         now = datetime.now(timezone.utc).isoformat()
-        await self.update_task(task_id, status=TaskStatus.CANCELLED.value, completed_at=now)
+        await self.update_task(task_id, owner_id=owner_id, status=TaskStatus.CANCELLED.value, completed_at=now)
         await get_event_bus().publish(SystemEvent(
             event_type=EventType.TASK_CANCELLED,
             source="task_manager",
             data={"task_id": task_id},
         ))
 
-    async def pause_task(self, task_id: str, reason: str = "User requested pause") -> None:
+    async def pause_task(self, task_id: str, reason: str = "User requested pause", *, owner_id: str) -> None:
         """Pause a task."""
-        await self.update_task(task_id, status=TaskStatus.PENDING.value, waiting_reason=reason)
+        await self.update_task(task_id, owner_id=owner_id, status=TaskStatus.PENDING.value, waiting_reason=reason)
 
-    async def resume_task(self, task_id: str) -> None:
+    async def resume_task(self, task_id: str, *, owner_id: str) -> None:
         """Resume a paused task."""
-        await self.update_task(task_id, status=TaskStatus.RUNNING.value, waiting_reason=None)
+        await self.update_task(task_id, owner_id=owner_id, status=TaskStatus.RUNNING.value, waiting_reason=None)
 
-    async def list_active_tasks(self) -> List[Task]:
+    async def list_active_tasks(self, *, owner_id: str) -> List[Task]:
         """List all non-terminal tasks."""
         mem = self._get_memory()
         tasks = []
         for status in ["PENDING", "RUNNING", "WAITING_CONFIRMATION", "PAUSED"]:
-            rows = await mem.list_tasks(status=status)
+            rows = await mem.list_tasks(status=status, owner_id=owner_id)
             tasks.extend([self._row_to_task(r) for r in rows])
         return tasks
 
-    async def list_all_tasks(self, limit: int = 50) -> List[Task]:
+    async def list_all_tasks(self, limit: int = 50, *, owner_id: str) -> List[Task]:
         """List all tasks."""
         mem = self._get_memory()
-        rows = await mem.list_tasks(limit=limit)
+        rows = await mem.list_tasks(limit=limit, owner_id=owner_id)
         return [self._row_to_task(r) for r in rows]
 
-    async def restore_interrupted_tasks(self) -> List[Task]:
+    async def restore_interrupted_tasks(self, *, owner_id: str) -> List[Task]:
         """Restore tasks that were running/paused before a restart."""
-        tasks = await self.list_active_tasks()
+        tasks = await self.list_active_tasks(owner_id=owner_id)
         for task in tasks:
             logger.info("Restored interrupted task: %s (%s)", task.task_id, task.status.value)
         return tasks
+
+    async def add_task_checkpoint(self, task_id: str, step_id: str, step_description: str,
+                                   status: str, result_json: str = None, error: str = None, *, owner_id: str) -> None:
+        """Add a checkpoint for a task step."""
+        mem = self._get_memory()
+        await mem.add_task_checkpoint(task_id, step_id, step_description, status, result_json, error, owner_id=owner_id)
+
+    async def get_task_checkpoints(self, task_id: str, *, owner_id: str) -> list:
+        """Get all checkpoints for a task."""
+        mem = self._get_memory()
+        return await mem.get_task_checkpoints(task_id, owner_id=owner_id)
 
     def _row_to_task(self, row: Dict[str, Any]) -> Task:
         """Convert a database row to a Task model."""

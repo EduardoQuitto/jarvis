@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from memory.sqlite_provider import SQLiteMemoryProvider
 from core.logger import get_logger
-from security.auth import optional_node_auth
+from security.auth import require_owned_device_identity, DeviceIdentity
 
 logger = get_logger("jarvis.api.memory")
 
@@ -36,27 +36,27 @@ class MemorySearchRequest(BaseModel):
 @router.post("/set")
 async def set_memory(
     request: MemorySetRequest,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Store a memory entry."""
     try:
         memory = _get_memory()
-        await memory.set(key=request.key, value=request.value, category=request.category)
+        await memory.set(key=request.key, value=request.value, category=request.category, owner_id=identity.owner_id)
         return {"status": "stored", "key": request.key}
     except Exception as e:
         logger.error("Memory set error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/get/{key}")
 async def get_memory(
     key: str,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Retrieve a memory entry."""
     try:
         memory = _get_memory()
-        entry = await memory.get(key)
+        entry = await memory.get(key, owner_id=identity.owner_id)
         if not entry:
             raise HTTPException(status_code=404, detail="Key not found")
         return {"key": entry.key, "value": entry.value, "category": entry.category}
@@ -64,29 +64,29 @@ async def get_memory(
         raise
     except Exception as e:
         logger.error("Memory get error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/search")
 async def search_memory(
     request: MemorySearchRequest,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Search memory entries."""
     try:
         memory = _get_memory()
-        results = await memory.search_memory(query=request.query, limit=request.limit)
+        results = await memory.search_memory(query=request.query, owner_id=identity.owner_id, limit=request.limit)
         return {"results": results, "count": len(results)}
     except Exception as e:
         logger.error("Memory search error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/events")
 async def get_events(
     limit: int = 50,
     event_type: Optional[str] = None,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> List[Dict[str, Any]]:
     """Get recent events."""
     try:
@@ -95,19 +95,19 @@ async def get_events(
         return events
     except Exception as e:
         logger.error("Events error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.delete("/delete/{key}")
 async def delete_memory(
     key: str,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Delete a memory entry."""
     try:
         memory = _get_memory()
-        await memory.delete(key)
+        await memory.delete(key, owner_id=identity.owner_id)
         return {"status": "deleted", "key": key}
     except Exception as e:
         logger.error("Memory delete error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")

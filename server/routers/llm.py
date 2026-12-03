@@ -50,9 +50,9 @@ async def relay_models(_token: str = Depends(require_node_auth)):
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.get(f"{base_url}/models", headers=_google_headers(api_key))
     except httpx.TimeoutException as e:
-        raise HTTPException(status_code=504, detail=f"Gemini endpoint timed out: {e}")
+        raise HTTPException(status_code=504, detail="Service temporarily unavailable")
     except (httpx.ConnectError, httpx.NetworkError) as e:
-        raise HTTPException(status_code=502, detail=f"Gemini endpoint unreachable: {e}")
+        raise HTTPException(status_code=502, detail="Service temporarily unavailable")
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail="Gemini endpoint error.")
     try:
@@ -96,9 +96,9 @@ async def relay_chat_completions(
             except asyncio.CancelledError:
                 raise
             except httpx.TimeoutException as e:
-                raise HTTPException(status_code=504, detail=f"Gemini stream timed out: {e}")
+                raise HTTPException(status_code=504, detail="Service temporarily unavailable")
             except (httpx.ConnectError, httpx.NetworkError) as e:
-                raise HTTPException(status_code=502, detail=f"Gemini stream unreachable: {e}")
+                raise HTTPException(status_code=502, detail="Service temporarily unavailable")
 
         return StreamingResponse(_relay_stream(), media_type="text/event-stream")
 
@@ -110,9 +110,9 @@ async def relay_chat_completions(
                 json=body,
             )
     except httpx.TimeoutException as e:
-        raise HTTPException(status_code=504, detail=f"Gemini endpoint timed out: {e}")
+        raise HTTPException(status_code=504, detail="Service temporarily unavailable")
     except (httpx.ConnectError, httpx.NetworkError) as e:
-        raise HTTPException(status_code=502, detail=f"Gemini endpoint unreachable: {e}")
+        raise HTTPException(status_code=502, detail="Service temporarily unavailable")
     if response.status_code >= 400:
         raise HTTPException(status_code=response.status_code, detail="Gemini endpoint error.")
     try:

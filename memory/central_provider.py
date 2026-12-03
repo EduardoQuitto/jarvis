@@ -27,11 +27,11 @@ class CentralMemoryProvider(BaseMemoryProvider):
         """No local schema to create; the SERVER owns the database."""
         return None
 
-    async def set(self, key: str, value: Any, category: str = "general") -> None:
-        await self._central.memory_set(key=key, value=value, category=category)
+    async def set(self, key: str, value: Any, category: str = "general", *, owner_id: Optional[str] = None) -> None:
+        await self._central.memory_set(key=key, value=value, category=category, owner_id=owner_id or "")
 
-    async def get(self, key: str) -> Optional[MemoryEntry]:
-        data = await self._central.memory_get(key)
+    async def get(self, key: str, *, owner_id: Optional[str] = None) -> Optional[MemoryEntry]:
+        data = await self._central.memory_get(key, owner_id=owner_id or "")
         if data is None:
             return None
         return MemoryEntry(
@@ -41,10 +41,10 @@ class CentralMemoryProvider(BaseMemoryProvider):
             updated_at=datetime.now(timezone.utc),
         )
 
-    async def delete(self, key: str) -> bool:
-        return await self._central.memory_delete(key)
+    async def delete(self, key: str, *, owner_id: Optional[str] = None) -> bool:
+        return await self._central.memory_delete(key, owner_id=owner_id or "")
 
-    async def list_by_category(self, category: str) -> List[MemoryEntry]:
+    async def list_by_category(self, category: str, *, owner_id: Optional[str] = None) -> List[MemoryEntry]:
         # The central API exposes search, not category listing; an empty
         # query would be a lie, so this backend reports unsupported instead
         # of inventing results. Search covers the tool's needs.
@@ -53,9 +53,9 @@ class CentralMemoryProvider(BaseMemoryProvider):
             kind="unsupported",
         )
 
-    async def search_memory(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
+    async def search_memory(self, query: str, limit: int = 10, *, owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Search central memory; same shape as the SQLite provider."""
-        return await self._central.memory_search(query=query, limit=limit)
+        return await self._central.memory_search(query=query, owner_id=owner_id or "", limit=limit)
 
     async def log_audit(self, entry: AuditEntry) -> None:
         raise CentralStateError(
