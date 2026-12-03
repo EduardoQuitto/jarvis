@@ -41,11 +41,11 @@ class DeviceRegistry:
             name=request.name,
             device_type=request.device_type.value,
             status=NodeStatus.ONLINE.value,
-            capabilities=json.dumps([c.value for c in request.capabilities]),
+            capabilities=[c.value for c in request.capabilities],
             version=request.version,
             ip_address=request.ip_address or "",
             port=request.port or 0,
-            metadata="{}",
+            metadata={},
         )
         logger.info("Registered device: %s (%s)", request.device_id, request.device_type.value)
 

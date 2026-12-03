@@ -82,17 +82,24 @@ async def test_search_memory_tool_uses_runtime_backend(monkeypatch):
         def __init__(self):
             self.calls = []
 
-        async def search_memory(self, query, limit=10):
+        async def search_memory(self, query, limit=10, owner_id=None, **kwargs):
             self.calls.append((query, limit))
             return [{"key": "k", "value": "v", "category": "general"}]
 
     import tools.builtin.memory_tool as memory_tool_mod
+    from core.config import TrustedDeviceConfig
+    from core.execution_context import TrustedExecutionContext
     stub = _StubBackend()
     monkeypatch.setattr(memory_tool_mod, "get_memory_provider", lambda: stub)
 
     registry = ToolRegistry()
     registry.register(SearchMemoryTool())
-    result = await registry.execute_tool("search_memory", {"query": "k"}, source="operator")
+    ctx = TrustedExecutionContext(
+        device_id="test-dev",
+        descriptor=TrustedDeviceConfig(owner_id="test-owner"),
+        owner_id="test-owner",
+    )
+    result = await registry.execute_tool("search_memory", {"query": "k"}, source="operator", execution_context=ctx)
     assert result.success is True
     assert result.data["count"] == 1
     assert stub.calls == [("k", 10)]

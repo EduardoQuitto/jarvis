@@ -77,6 +77,7 @@ class DistributedTaskClient:
         context: Optional[Dict[str, Any]] = None,
         priority: str = "normal",
         conversation_id: Optional[str] = None,
+        *, owner_id: str
     ) -> Task:
         """Create a task persisted on the SERVER, attributed to this Core."""
         created = await self._client.create_task(
@@ -85,62 +86,64 @@ class DistributedTaskClient:
             priority=priority,
             conversation_id=conversation_id,
             device_id=self._device_id,
+            owner_id=owner_id,
         )
         task_id = str(created.get("task_id", ""))
-        fresh = await self.get_task(task_id)
+        fresh = await self.get_task(task_id, owner_id=owner_id)
         if fresh is not None:
             return fresh
         return dict_to_task({**created, "device_id": self._device_id})
 
-    async def get_task(self, task_id: str) -> Optional[Task]:
+    async def get_task(self, task_id: str, *, owner_id: str) -> Optional[Task]:
         """Fetch a SERVER task, or None when it does not exist (HTTP 404)."""
         try:
-            return dict_to_task(await self._client.get_task(task_id))
+            return dict_to_task(await self._client.get_task(task_id, owner_id=owner_id))
         except RemoteNodeError as e:
             if e.kind == "client_error" and e.status_code == 404:
                 return None
             raise
 
-    async def list_tasks(self, status: Optional[str] = None, limit: int = 50) -> List[Task]:
+    async def list_tasks(self, status: Optional[str] = None, limit: int = 50, *, owner_id: str) -> List[Task]:
         """List SERVER tasks, optionally filtered by status value."""
-        return [dict_to_task(item) for item in await self._client.list_tasks(status=status, limit=limit)]
+        return [dict_to_task(item) for item in await self._client.list_tasks(status=status, limit=limit, owner_id=owner_id)]
 
-    async def update_progress(self, task_id: str, progress_pct: float) -> Optional[Task]:
+    async def update_progress(self, task_id: str, progress_pct: float, *, owner_id: str) -> Optional[Task]:
         """Update SERVER-side progress percentage."""
-        await self._client.update_task(task_id, progress_pct=progress_pct)
-        return await self.get_task(task_id)
+        await self._client.update_task(task_id, progress_pct=progress_pct, owner_id=owner_id)
+        return await self.get_task(task_id, owner_id=owner_id)
 
-    async def start_task(self, task_id: str) -> Optional[Task]:
+    async def start_task(self, task_id: str, *, owner_id: str) -> Optional[Task]:
         """Mark a SERVER task as RUNNING."""
-        await self._client.update_task(task_id, status=TaskStatus.RUNNING.value)
-        return await self.get_task(task_id)
+        await self._client.update_task(task_id, status=TaskStatus.RUNNING.value, owner_id=owner_id)
+        return await self.get_task(task_id, owner_id=owner_id)
 
-    async def complete_task(self, task_id: str, result: str) -> Optional[Task]:
+    async def complete_task(self, task_id: str, result: str, *, owner_id: str) -> Optional[Task]:
         """Mark a SERVER task as COMPLETED with a result summary."""
         await self._client.update_task(
             task_id,
             status=TaskStatus.COMPLETED.value,
             result=result,
             progress_pct=100.0,
+            owner_id=owner_id,
         )
-        return await self.get_task(task_id)
+        return await self.get_task(task_id, owner_id=owner_id)
 
-    async def fail_task(self, task_id: str, error: str) -> Optional[Task]:
+    async def fail_task(self, task_id: str, error: str, *, owner_id: str) -> Optional[Task]:
         """Mark a SERVER task as FAILED, preserving the errors history."""
-        await self._client.update_task(task_id, status=TaskStatus.FAILED.value, error=error)
-        return await self.get_task(task_id)
+        await self._client.update_task(task_id, status=TaskStatus.FAILED.value, error=error, owner_id=owner_id)
+        return await self.get_task(task_id, owner_id=owner_id)
 
-    async def cancel_task(self, task_id: str) -> Optional[Task]:
+    async def cancel_task(self, task_id: str, *, owner_id: str) -> Optional[Task]:
         """Cancel a SERVER task."""
-        await self._client.cancel_task(task_id)
-        return await self.get_task(task_id)
+        await self._client.cancel_task(task_id, owner_id=owner_id)
+        return await self.get_task(task_id, owner_id=owner_id)
 
-    async def pause_task(self, task_id: str) -> Optional[Task]:
+    async def pause_task(self, task_id: str, *, owner_id: str) -> Optional[Task]:
         """Pause a SERVER task."""
-        await self._client.pause_task(task_id)
-        return await self.get_task(task_id)
+        await self._client.pause_task(task_id, owner_id=owner_id)
+        return await self.get_task(task_id, owner_id=owner_id)
 
-    async def resume_task(self, task_id: str) -> Optional[Task]:
+    async def resume_task(self, task_id: str, *, owner_id: str) -> Optional[Task]:
         """Resume a SERVER task."""
-        await self._client.resume_task(task_id)
-        return await self.get_task(task_id)
+        await self._client.resume_task(task_id, owner_id=owner_id)
+        return await self.get_task(task_id, owner_id=owner_id)

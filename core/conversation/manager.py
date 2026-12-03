@@ -71,20 +71,36 @@ class ConversationManager:
         self,
         title: Optional[str] = None,
         device_id: Optional[str] = None,
+        *,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
     ) -> str:
         """Create a new conversation session and return its ID."""
         session_id = f"sess-{uuid.uuid4().hex[:12]}"
+        # For anonymous sessions, anon_session_id defaults to session_id if not provided
+        if owner_id is None and anon_session_id is None:
+            anon_session_id = session_id
         central = self._get_central()
         if central is not None:
             try:
-                await central.create_conversation(session_id, title=title, device_id=device_id)
+                try:
+                    await central.create_conversation(
+                        session_id, title=title, device_id=device_id, owner_id=owner_id, anon_session_id=anon_session_id
+                    )
+                except TypeError:
+                    await central.create_conversation(session_id, title=title, device_id=device_id)
                 logger.info("Created central conversation session: %s", session_id)
                 return session_id
             except CentralStateError as e:
                 self._central_or_raise("create_session", e)
         try:
             mem = self._get_memory()
-            await mem.create_conversation(session_id, title=title, device_id=device_id)
+            try:
+                await mem.create_conversation(
+                    session_id, title=title, device_id=device_id, owner_id=owner_id, anon_session_id=anon_session_id
+                )
+            except TypeError:
+                await mem.create_conversation(session_id, title=title, device_id=device_id)
         except Exception as e:
             logger.warning("Failed to persist conversation: %s — using local fallback", e)
             self._local_sessions[session_id] = []
@@ -99,8 +115,14 @@ class ConversationManager:
         tool_calls_json: Optional[str] = None,
         tool_call_id: Optional[str] = None,
         name: Optional[str] = None,
+        *,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
     ) -> None:
         """Append a message to a conversation session."""
+        # For anonymous sessions, anon_session_id defaults to session_id if not provided
+        if owner_id is None and anon_session_id is None:
+            anon_session_id = session_id
         msg = ConversationMessage(
             conversation_id=session_id,
             role=role,
@@ -117,6 +139,8 @@ class ConversationManager:
                     tool_calls_json=tool_calls_json,
                     tool_call_id=tool_call_id,
                     name=name,
+                    owner_id=owner_id,
+                    anon_session_id=anon_session_id,
                 )
                 return
             except CentralStateError as e:
@@ -128,6 +152,8 @@ class ConversationManager:
                 tool_calls_json=tool_calls_json,
                 tool_call_id=tool_call_id,
                 name=name,
+                owner_id=owner_id,
+                anon_session_id=anon_session_id,
             )
         except Exception as e:
             logger.warning("Failed to persist message: %s", e)
@@ -135,7 +161,9 @@ class ConversationManager:
                 self._local_sessions[session_id] = []
             self._local_sessions[session_id].append(msg)
 
-    async def get_history(self, session_id: str, limit: int = 50) -> List[ConversationMessage]:
+    async def get_history(
+        self, session_id: str, limit: int = 50, *, owner_id: Optional[str] = None, anon_session_id: Optional[str] = None
+    ) -> List[ConversationMessage]:
         """Retrieve the most recent conversation history as ConversationMessage objects.
 
         The sliding window can split an assistant(tool_calls) -> tool(result)
@@ -144,10 +172,13 @@ class ConversationManager:
         OpenAI-compatible providers reject payloads starting with an orphan
         tool message.
         """
+        # For anonymous sessions, anon_session_id defaults to session_id if not provided
+        if owner_id is None and anon_session_id is None:
+            anon_session_id = session_id
         central = self._get_central()
         if central is not None:
             try:
-                rows = await central.get_messages(session_id, limit=limit)
+                rows = await central.get_messages(session_id, limit=limit, owner_id=owner_id, anon_session_id=anon_session_id)
                 messages = [
                     ConversationMessage(
                         id=row.get("id"),
@@ -167,7 +198,7 @@ class ConversationManager:
                 self._central_or_raise("get_history", e)
         try:
             mem = self._get_memory()
-            rows = await mem.get_conversation_history(session_id, limit=limit)
+            rows = await mem.get_conversation_history(session_id, limit=limit, owner_id=owner_id, anon_session_id=anon_session_id)
             messages = [
                 ConversationMessage(
                     id=row["id"],
@@ -186,12 +217,20 @@ class ConversationManager:
             messages.pop(0)
         return messages
 
-    async def get_context_window(self, session_id: str) -> List[LLMMessage]:
+    async def get_context_window(
+        self,
+        session_id: str,
+        *,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
+    ) -> List[LLMMessage]:
         """Get the conversation as LLMMessage objects for the context window.
 
         Applies the sliding window: keeps the most recent messages within max_context.
         """
-        history = await self.get_history(session_id, limit=self._max_context)
+        history = await self.get_history(
+            session_id, limit=self._max_context, owner_id=owner_id, anon_session_id=anon_session_id,
+        )
         llm_messages = []
         for msg in history:
             tool_calls = None
@@ -212,12 +251,14 @@ class ConversationManager:
             )
         return llm_messages
 
-    async def list_sessions(self, limit: int = 20) -> List[ConversationSession]:
+    async def list_sessions(
+        self, limit: int = 20, *, owner_id: Optional[str] = None, anon_session_id: Optional[str] = None
+    ) -> List[ConversationSession]:
         """List recent conversation sessions."""
         central = self._get_central()
         if central is not None:
             try:
-                rows = await central.list_conversations(limit=limit)
+                rows = await central.list_conversations(limit=limit, owner_id=owner_id, anon_session_id=anon_session_id)
                 return [
                     ConversationSession(
                         id=row["id"],
@@ -231,7 +272,7 @@ class ConversationManager:
                 self._central_or_raise("list_sessions", e)
         try:
             mem = self._get_memory()
-            rows = await mem.list_conversations(limit=limit)
+            rows = await mem.list_conversations(limit=limit, owner_id=owner_id, anon_session_id=anon_session_id)
             return [
                 ConversationSession(
                     id=row["id"],
@@ -245,12 +286,14 @@ class ConversationManager:
         except Exception:
             return []
 
-    async def get_session_info(self, session_id: str) -> Optional[ConversationSession]:
+    async def get_session_info(
+        self, session_id: str, *, owner_id: Optional[str] = None, anon_session_id: Optional[str] = None
+    ) -> Optional[ConversationSession]:
         """Get info about a specific session."""
         central = self._get_central()
         if central is not None:
             try:
-                row = await central.get_conversation(session_id)
+                row = await central.get_conversation(session_id, owner_id=owner_id, anon_session_id=anon_session_id)
                 if row is None:
                     return None
                 return ConversationSession(
@@ -264,19 +307,28 @@ class ConversationManager:
         try:
             mem = self._get_memory()
             async with mem._get_connection() as conn:
-                async with conn.execute(
-                    "SELECT id, title, task_id, device_id, created_at, updated_at, message_count FROM conversations WHERE id = ?",
-                    (session_id,),
-                ) as cursor:
-                    row = await cursor.fetchone()
-                    if row:
-                        return ConversationSession(
-                            id=row["id"],
-                            title=row["title"],
-                            task_id=row["task_id"],
-                            device_id=row["device_id"],
-                            message_count=row["message_count"],
-                        )
+                if owner_id is not None:
+                    async with conn.execute(
+                        "SELECT id, title, task_id, device_id, created_at, updated_at, message_count FROM conversations WHERE id = ? AND owner_id = ?",
+                        (session_id, owner_id),
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                elif anon_session_id is not None:
+                    async with conn.execute(
+                        "SELECT id, title, task_id, device_id, created_at, updated_at, message_count FROM conversations WHERE id = ? AND owner_id IS NULL AND anon_session_id = ?",
+                        (session_id, anon_session_id),
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                else:
+                    return None
+                if row:
+                    return ConversationSession(
+                        id=row["id"],
+                        title=row["title"],
+                        task_id=row["task_id"],
+                        device_id=row["device_id"],
+                        message_count=row["message_count"],
+                    )
         except Exception:
             pass
         return None
@@ -288,6 +340,9 @@ class ConversationManager:
         session_id: str,
         summary_text: str,
         compacted_count: int = 0,
+        *,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
     ) -> None:
         """Persist a compaction summary for a session.
 
@@ -298,6 +353,7 @@ class ConversationManager:
             mem = self._get_memory()
             await mem.save_conversation_summary(
                 session_id, summary_text, compacted_count=compacted_count,
+                owner_id=owner_id, anon_session_id=anon_session_id,
             )
         except Exception as e:
             logger.warning("Failed to save compaction summary: %s", e)
@@ -306,18 +362,24 @@ class ConversationManager:
         self,
         session_id: str,
         limit: int = 10,
+        *,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
     ) -> List[dict]:
         """Get compaction summaries for a session, newest first."""
         try:
             mem = self._get_memory()
-            return await mem.get_conversation_summaries(session_id, limit=limit)
+            return await mem.get_conversation_summaries(session_id, limit=limit, owner_id=owner_id, anon_session_id=anon_session_id)
         except Exception:
             return []
 
     async def get_latest_compaction_summary(
         self,
         session_id: str,
+        *,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
     ) -> Optional[dict]:
         """Get the most recent compaction summary for a session."""
-        summaries = await self.get_compaction_summaries(session_id, limit=1)
+        summaries = await self.get_compaction_summaries(session_id, limit=1, owner_id=owner_id, anon_session_id=anon_session_id)
         return summaries[0] if summaries else None

@@ -55,19 +55,25 @@ class ToolRegistry:
         parameters: Optional[Dict[str, Any]] = None,
         confirmed: bool = False,
         source: str = "orchestrator",
+        execution_context: Optional[Any] = None,
     ) -> ToolResult:
         """Evaluate policy and execute the requested tool securely.
 
         Args:
             name: Tool name
-            parameters: Tool call parameters
-            claimed_confirmation: Whether the caller claims confirmation
+            parameters: Tool call parameters (from LLM/client)
+            confirmed: Whether the caller claims confirmation
             source: Origin of the request (propagated to PolicyEngine)
+            execution_context: Trusted execution context injected outside of
+                LLM args. Never from client/LLM. Passed to the tool as
+                ``_execution_context``.
 
         Returns:
             ToolResult with outcome
         """
-        parameters = parameters or {}
+        parameters = dict(parameters or {})
+        # Never let client/LLM args override the trusted context.
+        parameters.pop("_execution_context", None)
         tool = self.get(name)
         if not tool:
             return ToolResult.fail(
@@ -93,9 +99,9 @@ class ToolRegistry:
                 security_level=tool.security_level,
             )
 
-        # Execute tool
+        # Execute tool with trusted context injected outside of LLM args
         try:
-            return await tool.execute(**parameters)
+            return await tool.execute(_execution_context=execution_context, **parameters)
         except Exception as e:
             return ToolResult.fail(
                 error=f"Unhandled exception during tool '{name}' execution: {str(e)}",

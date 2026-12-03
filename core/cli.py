@@ -67,11 +67,42 @@ async def run_sample_plan():
     await memory.close()
 
 
+def _build_uvicorn_ssl_context(_config, _default_factory):
+    """Uvicorn ssl_context_factory delegating to security.tls.build_ssl_context."""
+    from security.tls import build_ssl_context
+
+    ctx = build_ssl_context()
+    if ctx is None:
+        raise RuntimeError("TLS context requested but TLS is not configured.")
+    return ctx
+
+
 def run_server():
-    """Launch the FastAPI server using Uvicorn."""
+    """Launch the FastAPI server using Uvicorn with optional TLS."""
     settings = get_settings()
-    print(f"Starting JARVIS Server on http://{settings.host}:{settings.port}...")
-    uvicorn.run("server.app:create_app", host=settings.host, port=settings.port, reload=settings.debug, factory=True)
+    from security.tls import build_ssl_context
+
+    # Validate TLS eagerly so production without certs or invalid cert paths
+    # fail closed before Uvicorn initializes.
+    ssl_ctx = build_ssl_context()
+
+    scheme = "https" if ssl_ctx else "http"
+
+    print(f"Starting JARVIS Server on {scheme}://{settings.host}:{settings.port}...")
+    uvicorn_kwargs = dict(
+        app="server.app:create_app",
+        host=settings.host,
+        port=settings.port,
+        reload=settings.debug and not settings.is_production,
+        factory=True,
+    )
+    if ssl_ctx:
+        uvicorn_kwargs["ssl_context_factory"] = _build_uvicorn_ssl_context
+        logger.info("TLS enabled for server")
+    else:
+        logger.info("Running without TLS (development mode)")
+
+    uvicorn.run(**uvicorn_kwargs)
 
 
 def main():

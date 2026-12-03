@@ -160,9 +160,10 @@ async def test_streaming_resume_after_approval():
         cid = next(e for e in first if e.event_type.value == "WAITING_CONFIRMATION").data["confirmation_id"]
         session_id = first[0].data["session_id"]
 
+        assert orch._confirmations.approve(cid) is True
         second = await _collect(orch.stream_message(
             OrchestratorRequest(message="sim", session_id=session_id, device_id="test-device",
-                                confirmation_id=cid, approved=True)
+                                confirmation_id=cid)
         ))
     mock_popen.assert_called_once()
     kinds = _kinds(second)
@@ -514,12 +515,19 @@ def _mock_backed_app():
 
 
 @pytest.mark.asyncio
-async def test_chat_send_still_works():
+async def test_chat_send_still_works(monkeypatch):
     from httpx import AsyncClient, ASGITransport
-    from core.config import get_settings
+    from core.config import get_settings, reset_settings
 
+    monkeypatch.setenv("JARVIS_TRUSTED_DEVICES", json.dumps({
+        "dev-test": {"token": "tok-test-secret-111", "owner_id": "test-owner"},
+    }))
+    reset_settings()
     app = _mock_backed_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
+    headers = {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "tok-test-secret-111",
+    }
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post("/api/chat/send", json={"message": "oi"}, headers=headers)
@@ -530,12 +538,19 @@ async def test_chat_send_still_works():
 
 
 @pytest.mark.asyncio
-async def test_chat_stream_serves_valid_sse():
+async def test_chat_stream_serves_valid_sse(monkeypatch):
     from httpx import AsyncClient, ASGITransport
-    from core.config import get_settings
+    from core.config import get_settings, reset_settings
 
+    monkeypatch.setenv("JARVIS_TRUSTED_DEVICES", json.dumps({
+        "dev-test": {"token": "tok-test-secret-111", "owner_id": "test-owner"},
+    }))
+    reset_settings()
     app = _mock_backed_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
+    headers = {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "tok-test-secret-111",
+    }
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         async with client.stream("POST", "/api/chat/stream", json={"message": "oi"}, headers=headers) as response:

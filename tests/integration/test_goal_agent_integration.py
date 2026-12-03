@@ -27,7 +27,7 @@ class TestGoalPlannerIntegration:
     async def test_goal_plan_execute_success(self):
         """Goal creation → plan building → execution → completion."""
         engine = GoalEngine()
-        goal = await engine.create_goal(objective="Echo test")
+        goal = await engine.create_goal(objective="Echo test", owner_id="test-owner")
         await engine.start_goal(goal.goal_id, plan_id="plan-echo")
 
         plan = PlanBuilder(
@@ -49,7 +49,7 @@ class TestGoalPlannerIntegration:
         assert "step-1" in result.step_results
         assert result.step_results["step-1"].success is True
 
-        await engine.complete_goal(goal.goal_id, result="Echo completed")
+        await engine.complete_goal(goal.goal_id, result="Echo completed", owner_id="test-owner")
         updated = await engine.get_goal(goal.goal_id)
         assert updated.status == "completed"
 
@@ -57,7 +57,7 @@ class TestGoalPlannerIntegration:
     async def test_goal_plan_execute_with_replan(self):
         """Goal → plan → step failure → replan → skip → completion."""
         engine = GoalEngine()
-        goal = await engine.create_goal(objective="Multi-step task")
+        goal = await engine.create_goal(objective="Multi-step task", owner_id="test-owner")
         await engine.start_goal(goal.goal_id, plan_id="plan-multi")
 
         plan = PlanBuilder(
@@ -99,7 +99,7 @@ class TestGoalPlannerIntegration:
         factory = AgentFactory()
         engine = GoalEngine()
 
-        goal = await engine.create_goal(objective="Research task")
+        goal = await engine.create_goal(objective="Research task", owner_id="test-owner")
         agent = factory.create_research_agent(
             name="Researcher",
             objective="Research testing frameworks",
@@ -120,7 +120,7 @@ class TestGoalPlannerIntegration:
         factory = AgentFactory()
         engine = GoalEngine()
 
-        goal = await engine.create_goal(objective="Complex analysis")
+        goal = await engine.create_goal(objective="Complex analysis", owner_id="test-owner")
 
         agent1 = factory.create_research_agent(
             name="Researcher 1",

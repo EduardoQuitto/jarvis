@@ -43,7 +43,11 @@ class MCPServer:
             self._registry = get_tool_registry()
         return self._registry
 
-    async def handle_request(self, request: Dict[str, Any]) -> Dict[str, Any]:
+    async def handle_request(
+        self,
+        request: Dict[str, Any],
+        execution_context: Optional[Any] = None,
+    ) -> Dict[str, Any]:
         """Handle a JSON-RPC 2.0 request."""
         method = request.get("method", "")
         params = request.get("params", {})
@@ -55,7 +59,7 @@ class MCPServer:
             elif method == "tools/list":
                 result = await self._handle_tools_list(params)
             elif method == "tools/call":
-                result = await self._handle_tools_call(params)
+                result = await self._handle_tools_call(params, execution_context=execution_context)
             elif method == "ping":
                 result = {}
             else:
@@ -65,7 +69,7 @@ class MCPServer:
 
         except Exception as e:
             logger.error("MCP error handling %s: %s", method, str(e))
-            return self._error_response(req_id, -32603, str(e))
+            return self._error_response(req_id, -32603, "Internal server error")
 
     async def _handle_initialize(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Handle initialize request."""
@@ -106,7 +110,11 @@ class MCPServer:
             ]
         }
 
-    async def _handle_tools_call(self, params: Dict[str, Any]) -> Dict[str, Any]:
+    async def _handle_tools_call(
+        self,
+        params: Dict[str, Any],
+        execution_context: Optional[Any] = None,
+    ) -> Dict[str, Any]:
         """Handle tools/call request — execute a tool with full security checks.
 
         Security chain:
@@ -159,6 +167,7 @@ class MCPServer:
             parameters=arguments,
             confirmed=False,  # MCP can never confirm
             source=self.SOURCE,
+            execution_context=execution_context,
         )
 
         return {

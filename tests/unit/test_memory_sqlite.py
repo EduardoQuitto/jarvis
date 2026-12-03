@@ -19,42 +19,44 @@ async def memory_provider(tmp_path):
 
 @pytest.mark.asyncio
 async def test_memory_key_value_crud(memory_provider):
+    owner = "owner-test"
     # Set
-    await memory_provider.set("user_theme", "dark", category="preferences")
-    await memory_provider.set("active_workspace", {"name": "Eryndor", "path": "C:/Projects/Eryndor"}, category="workspace")
+    await memory_provider.set("user_theme", "dark", category="preferences", owner_id=owner)
+    await memory_provider.set("active_workspace", {"name": "Eryndor", "path": "C:/Projects/Eryndor"}, category="workspace", owner_id=owner)
 
     # Get
-    theme_entry = await memory_provider.get("user_theme")
+    theme_entry = await memory_provider.get("user_theme", owner_id=owner)
     assert theme_entry is not None
     assert theme_entry.value == "dark"
     assert theme_entry.category == "preferences"
 
-    workspace_entry = await memory_provider.get("active_workspace")
+    workspace_entry = await memory_provider.get("active_workspace", owner_id=owner)
     assert workspace_entry is not None
     assert workspace_entry.value["name"] == "Eryndor"
 
     # Non existent
-    missing = await memory_provider.get("unknown_key")
+    missing = await memory_provider.get("unknown_key", owner_id=owner)
     assert missing is None
 
     # Update
-    await memory_provider.set("user_theme", "cyberpunk", category="preferences")
-    updated_theme = await memory_provider.get("user_theme")
+    await memory_provider.set("user_theme", "cyberpunk", category="preferences", owner_id=owner)
+    updated_theme = await memory_provider.get("user_theme", owner_id=owner)
     assert updated_theme.value == "cyberpunk"
 
     # Delete
-    deleted = await memory_provider.delete("user_theme")
+    deleted = await memory_provider.delete("user_theme", owner_id=owner)
     assert deleted is True
-    assert await memory_provider.get("user_theme") is None
+    assert await memory_provider.get("user_theme", owner_id=owner) is None
 
 
 @pytest.mark.asyncio
 async def test_memory_list_by_category(memory_provider):
-    await memory_provider.set("cfg.a", 1, category="network")
-    await memory_provider.set("cfg.b", 2, category="network")
-    await memory_provider.set("cfg.c", 3, category="other")
+    owner = "owner-test"
+    await memory_provider.set("cfg.a", 1, category="network", owner_id=owner)
+    await memory_provider.set("cfg.b", 2, category="network", owner_id=owner)
+    await memory_provider.set("cfg.c", 3, category="other", owner_id=owner)
 
-    network_entries = await memory_provider.list_by_category("network")
+    network_entries = await memory_provider.list_by_category("network", owner_id=owner)
     assert len(network_entries) == 2
     keys = [e.key for e in network_entries]
     assert "cfg.a" in keys

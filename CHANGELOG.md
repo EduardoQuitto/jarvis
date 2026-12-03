@@ -5,6 +5,60 @@ All notable changes to the J.A.R.V.I.S. project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.5] - 2026-11-30
+
+### Added
+- **Security & Isolation Hardening:**
+  - `TrustedExecutionContext` (`core/execution_context.py`) enforcing `owner_id` and `anon_session_id` propagation and cross-owner/cross-session isolation across tasks, goals, memory, conversations, notifications, and confirmations.
+  - Anonymous session router (`server/routers/anon.py`) and confirmation integrity helpers (`core/confirmation_integrity.py`).
+  - Operator authentication (`require_operator_auth` via `JARVIS_OPERATOR_TOKEN`) for confirmation resolution and cleanup endpoints.
+  - Multi-backend keyring (`security/keyring.py`), sliding-window rate limiter (`security/rate_limiter.py`), `SecretRedactionFilter` (`core/logger.py`), and centralized exception hierarchy (`core/exceptions.py`).
+  - SQLite Schema v3 migration (`memory/schema_migration.py`) and indexes `idx_conversations_owner` and `idx_conversations_device` (`memory/sqlite_provider.py`).
+- **TLS / Production Hardening (`security/tls.py`, `core/cli.py`):**
+  - Production mode (`JARVIS_ENV=production`) requires `JARVIS_TLS_CERT` and `JARVIS_TLS_KEY` (fail-closed `RuntimeError`, ignoring `JARVIS_TLS_OPTIONAL=true`).
+  - `core/cli.py`: `run_server()` uses Uvicorn's `ssl_context_factory` (`_build_uvicorn_ssl_context`) instead of invalid `ssl=` kwarg.
+
+### Fixed
+- **R-01 — Gateway without CORE (`server/compute.py`):** Explicit 10s gateway/HTTP timeouts, 5s node selection timeout, and fail-closed `503` without local fallback or hang.
+- **R-02 / Pre-release Stabilization:** Updated central state client (`core/network/central_state_client.py` handling HTTP `409` on `confirmation_consume`), restored `core/config.py` defaults (`google_model`, `google_base_url`, `allowed_paths`, `tool_selection_enabled`), and updated unit/integration test fixtures for `owner_id`, `X-Device-Token`, operator auth, and confirmation pre-approval contracts.
+
+### Changed
+- Project version `0.7.0` → `0.7.5` (`pyproject.toml`, `server/app.py`, `README.md`, `CHANGELOG.md`).
+
+---
+
+## [0.7.0] - 2026-10-26
+
+### Added
+- **Patch 1A — Device Identity & Trusted Gateway (authorized):**
+  - Server-side trusted descriptors (`core/config.py`: `TrustedDeviceConfig`, endpoint validation including control-character rejection, duplicate-token validation).
+  - Individual device token (`security/auth.py`: `DeviceIdentity`, `resolve_trusted_device` with constant-time comparison, `require_device_identity`).
+  - Device routes (`server/routers/devices.py`): `X-Device-Token` required; descriptor authoritative; `device_id` mismatch rejected (`403`); no dynamic enrollment.
+  - Gateway (`server/compute.py`): compute endpoint from trusted descriptor; `ComputeUnavailable` (`503`) without trusted CORE; no SQLite endpoint authority; no local fallback.
+  - Network presence (`core/network/node_client.py`, `core/network/node_presence.py`): token propagated to registration/heartbeat; fail-closed (`RemoteNodeError`) when missing.
+  - Tests (`tests/unit/test_device_identity.py`, updates to gateway/presence tests): identity isolation, endpoint validation, exception message, gateway selection.
+  - Documentation (`docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/NETWORK.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`): rollout order, descriptor authority, fail-closed semantics.
+  - `.env.example`: placeholders (`JARVIS_TRUSTED_DEVICES`, `JARVIS_DEVICE_TOKEN`) with no real secrets.
+
+### Changed
+- Project version `0.6.2` → `0.7.0` (`pyproject.toml`).
+
+### Security
+- Trusted descriptor is the authoritative source for device type, capabilities and endpoint (`core/config.py` / `security/auth.py` / `server/compute.py`).
+- Endpoint validation rejects schemes other than `http`/`https`, embedded credentials, paths, queries, fragments, out-of-range ports (`1`–`65535`), and control characters (`< 32`).
+- Gateway does not fall back to SQLite addresses; `is_compute_eligible` requires descriptor presence (`core/compute.py`).
+- `register_device` returns a generic `detail` (`Internal server error during device registration.`) instead of raw exception strings (`server/routers/devices.py`).
+- No dynamic trust enrollment; client-supplied identity fields ignored (`device_id`, `type`, `capabilities`, `ip_address`, `port`).
+
+### Validation
+- Targeted identity tests: `22 passed` (`test_device_identity.py`).
+- Gateway/auth/presence integration: `63 passed` (`test_central_gateway.py` + `test_node_presence.py` + `test_device_identity.py`).
+- Full suite: `759 passed, 4 skipped` (`pytest`); `git diff --check`: clean (`0` whitespace errors); BOM scan clean; secret scan clean (`.env` protected by `.gitignore`).
+- No real `SERVER↔CORE` integration performed; no `JARVIS_TRUSTED_DEVICES` or `JARVIS_DEVICE_TOKEN` provisioned locally (`.env` unchanged).
+- TLS (`1B`), token rotation/revocation and session binding remain future work.
+
+---
+
 ## [0.6.2] - 2026-10-01
 
 ### Added

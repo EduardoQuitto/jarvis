@@ -63,8 +63,17 @@ async def test_list_tools_endpoint(app, auth_headers):
         assert "launch_application" in tool_names
 
 
+@pytest.fixture
+def operator_headers(monkeypatch):
+    from core.config import reset_settings
+    monkeypatch.setenv("JARVIS_OPERATOR_TOKEN", "test-operator-secret-token")
+    reset_settings()
+    yield {"Authorization": "Bearer test-operator-secret-token"}
+    reset_settings()
+
+
 @pytest.mark.asyncio
-async def test_execute_tool_green(app, auth_headers):
+async def test_execute_tool_green(app, operator_headers):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         payload = {
@@ -72,7 +81,7 @@ async def test_execute_tool_green(app, auth_headers):
             "parameters": {"message": "API test"},
             "confirmed": False,
         }
-        response = await client.post("/tools/execute", json=payload, headers=auth_headers)
+        response = await client.post("/tools/execute", json=payload, headers=operator_headers)
         assert response.status_code == 200
         res_data = response.json()
         assert res_data["success"] is True
@@ -81,7 +90,7 @@ async def test_execute_tool_green(app, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_execute_tool_yellow_denied_without_confirmation(app, auth_headers):
+async def test_execute_tool_yellow_denied_without_confirmation(app, operator_headers):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         payload = {
@@ -89,7 +98,7 @@ async def test_execute_tool_yellow_denied_without_confirmation(app, auth_headers
             "parameters": {"app_name": "notepad"},
             "confirmed": False,
         }
-        response = await client.post("/tools/execute", json=payload, headers=auth_headers)
+        response = await client.post("/tools/execute", json=payload, headers=operator_headers)
         assert response.status_code == 200
         res_data = response.json()
         assert res_data["success"] is False

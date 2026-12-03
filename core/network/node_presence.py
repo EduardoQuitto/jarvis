@@ -80,10 +80,11 @@ class NodePresenceManager:
             return None
         ip = settings.node_advertise_ip or None
         raw_port = settings.node_advertise_port or 0
-        device_token = (
-            settings.device_token.get_secret_value().strip()
-            if settings.device_token else ""
-        )
+        raw_dev_token = settings.device_token
+        if hasattr(raw_dev_token, "get_secret_value"):
+            device_token = raw_dev_token.get_secret_value().strip()
+        else:
+            device_token = (raw_dev_token or "").strip()
         if not device_token:
             logger.warning(
                 "Presence: JARVIS_DEVICE_TOKEN is not configured; "

@@ -52,7 +52,7 @@ async def test_conversation_roundtrip():
             return httpx.Response(200, json={"id": "sess-1", "title": "t"})
         if request.method == "GET" and request.url.path == "/api/conversations/":
             return httpx.Response(200, json=[{"id": "sess-1"}])
-        return httpx.Response(404, json={"detail": "not found"})
+        return httpx.Response(404, json={"detail": "Confirmation not found"})
 
     central = _make_central(handler)
     assert (await central.create_conversation("sess-1", title="t"))["created"] is True
@@ -76,14 +76,14 @@ async def test_memory_roundtrip():
             return httpx.Response(200, json={"results": [{"key": "k1"}], "count": 1})
         if request.method == "DELETE" and request.url.path == "/api/memory/delete/k1":
             return httpx.Response(200, json={"status": "deleted", "key": "k1"})
-        return httpx.Response(404, json={"detail": "not found"})
+        return httpx.Response(404, json={"detail": "Confirmation not found"})
 
     central = _make_central(handler)
-    assert (await central.memory_set("k1", "v"))["status"] == "stored"
-    assert (await central.memory_get("k1"))["value"] == "v"
-    assert await central.memory_get("missing") is None
-    assert await central.memory_search("k") == [{"key": "k1"}]
-    assert await central.memory_delete("k1") is True
+    assert (await central.memory_set("k1", "v", owner_id="test-owner"))["status"] == "stored"
+    assert (await central.memory_get("k1", owner_id="test-owner"))["value"] == "v"
+    assert await central.memory_get("missing", owner_id="test-owner") is None
+    assert await central.memory_search("k", owner_id="test-owner") == [{"key": "k1"}]
+    assert await central.memory_delete("k1", owner_id="test-owner") is True
 
 
 @pytest.mark.asyncio
@@ -103,7 +103,7 @@ async def test_confirmation_roundtrip():
             return httpx.Response(200, json=[])
         if request.method == "POST" and request.url.path == "/api/confirmations/cleanup":
             return httpx.Response(200, json={"removed": 2})
-        return httpx.Response(404, json={"detail": "not found"})
+        return httpx.Response(404, json={"detail": "Confirmation not found"})
 
     central = _make_central(handler)
     assert (await central.confirmation_create({"confirmation_id": "cid-1"}))["created"] is True
@@ -135,7 +135,7 @@ async def test_server_errors_never_hidden():
 
     central = _make_central(handler)
     with pytest.raises(CentralStateError) as exc_info:
-        await central.memory_get("k")
+        await central.memory_get("k", owner_id="test-owner")
     assert exc_info.value.kind == "server_error"
     assert exc_info.value.status_code == 500
 

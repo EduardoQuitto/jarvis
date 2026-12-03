@@ -206,11 +206,12 @@ class TestTaskManager:
         task = await manager.create_task(
             objective="Test objective",
             context={"test": True},
+            owner_id="test-owner",
         )
         assert task.task_id is not None
         assert task.objective == "Test objective"
 
-        retrieved = await manager.get_task(task.task_id)
+        retrieved = await manager.get_task(task.task_id, owner_id="test-owner")
         assert retrieved is not None
         assert retrieved.task_id == task.task_id
 

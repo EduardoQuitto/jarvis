@@ -74,13 +74,13 @@ async def test_approved_confirmation_executes_yellow():
         )
         assert first.needs_confirmation is True
 
+        assert orch._confirmations.approve(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(
                 message="sim, pode abrir",
                 session_id=first.session_id,
                 device_id="test-device",
                 confirmation_id=first.confirmation_id,
-                approved=True,
             )
         )
     assert second.needs_confirmation is False
@@ -99,13 +99,13 @@ async def test_denied_confirmation_does_not_execute():
         first = await orch.process_message(
             OrchestratorRequest(message="Abra a calculadora.", device_id="test-device")
         )
+        assert orch._confirmations.deny(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(
                 message="não, cancela",
                 session_id=first.session_id,
                 device_id="test-device",
                 confirmation_id=first.confirmation_id,
-                approved=False,
             )
         )
     mock_popen.assert_not_called()
@@ -124,13 +124,13 @@ async def test_failed_yellow_never_reports_action_completed():
         first = await orch.process_message(
             OrchestratorRequest(message="Abra a calculadora.", device_id="test-device")
         )
+        assert orch._confirmations.approve(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(
                 message="sim",
                 session_id=first.session_id,
                 device_id="test-device",
                 confirmation_id=first.confirmation_id,
-                approved=True,
             )
         )
     mock_popen.assert_called_once()  # approval really executed the tool...
@@ -187,13 +187,13 @@ async def test_red_cannot_be_confirmed_by_orchestrator_path():
     assert denied_op.success is False  # unconfirmed operator call also denied
 
     # The appropriate flow (explicit approval + consume) executes via operator
+    assert orch._confirmations.approve(first.confirmation_id) is True
     second = await orch.process_message(
         OrchestratorRequest(
             message="sim, autorizo",
             session_id=first.session_id,
             device_id="test-device",
             confirmation_id=first.confirmation_id,
-            approved=True,
         )
     )
     assert second.tool_calls_made[0].success is True

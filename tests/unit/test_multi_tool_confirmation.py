@@ -76,10 +76,11 @@ async def test_green_then_yellow_pauses_and_resumes_whole_turn():
         assert first.confirmation_id
         mock_popen.assert_not_called()
 
+        assert orch._confirmations.approve(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(message="sim", session_id=first.session_id,
                                 device_id="test-device",
-                                confirmation_id=first.confirmation_id, approved=True)
+                                confirmation_id=first.confirmation_id)
         )
     # Approval executed the YELLOW call; GREEN is not re-executed.
     assert second.needs_confirmation is False
@@ -112,10 +113,11 @@ async def test_yellow_then_green_continues_after_approval():
         history = await _reload_history(first.session_id)
         assert [m.role for m in history] == ["user", "assistant"]
 
+        assert orch._confirmations.approve(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(message="sim", session_id=first.session_id,
                                 device_id="test-device",
-                                confirmation_id=first.confirmation_id, approved=True)
+                                confirmation_id=first.confirmation_id)
         )
     # Resume executed the approved YELLOW AND continued with the GREEN sibling.
     assert [r.tool_name for r in second.tool_calls_made] == ["launch_application", "echo"]
@@ -140,10 +142,11 @@ async def test_deny_yellow_still_runs_green_sibling():
         first = await orch.process_message(
             OrchestratorRequest(message="open calc then echo", device_id="test-device")
         )
+        assert orch._confirmations.deny(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(message="não", session_id=first.session_id,
                                 device_id="test-device",
-                                confirmation_id=first.confirmation_id, approved=False)
+                                confirmation_id=first.confirmation_id)
         )
     # Denied tool never ran; GREEN sibling still ran through its own gate.
     mock_popen.assert_not_called()
@@ -175,10 +178,11 @@ async def test_second_confirmation_for_second_yellow():
         )
         assert first.needs_confirmation is True
 
+        assert orch._confirmations.approve(first.confirmation_id) is True
         second = await orch.process_message(
             OrchestratorRequest(message="sim", session_id=first.session_id,
                                 device_id="test-device",
-                                confirmation_id=first.confirmation_id, approved=True)
+                                confirmation_id=first.confirmation_id)
         )
         # Approving the first YELLOW pauses again on the second one —
         # without breaking the sequence.
@@ -191,10 +195,11 @@ async def test_second_confirmation_for_second_yellow():
         window = await ConversationManager().get_context_window(first.session_id)
         assert_valid_tool_sequence(window, allow_pending=True)
 
+        assert orch._confirmations.approve(second.confirmation_id) is True
         third = await orch.process_message(
             OrchestratorRequest(message="sim", session_id=first.session_id,
                                 device_id="test-device",
-                                confirmation_id=second.confirmation_id, approved=True)
+                                confirmation_id=second.confirmation_id)
         )
     assert third.needs_confirmation is False
     assert [r.tool_name for r in third.tool_calls_made] == ["launch_application"]

@@ -4,16 +4,68 @@ Tests the full flow: user message → conversation → LLM → tools → orchest
 Uses MockLLMProvider to simulate LLM behavior without Ollama.
 """
 
+import json
+import os
 import pytest
 from typing import List
 from unittest.mock import AsyncMock, patch
 
+from core.config import TrustedDeviceConfig, get_settings, reset_settings
 from core.llm.mock_provider import MockLLMProvider
 from core.llm.factory import create_llm_provider
 from core.contracts.llm import LLMMessage, LLMResponse, LLMToolCall, LLMFunctionCall, LLMUsage
 from core.contracts.orchestrator import OrchestratorRequest, OrchestratorResponse
 from core.orchestrator.engine import Orchestrator
-from core.config import reset_settings
+from server.app import create_app
+from httpx import AsyncClient, ASGITransport
+
+
+# ============================================================
+# Fixtures
+# ============================================================
+
+@pytest.fixture
+def auth_headers(monkeypatch):
+    """Provide valid Authorization header for API requests (node auth)."""
+    from core.config import reset_settings
+    monkeypatch.setenv("JARVIS_OPERATOR_TOKEN", "test-operator-secret-token")
+    reset_settings()
+    settings = get_settings()
+    yield {"Authorization": f"Bearer {settings.api_key}"}
+    reset_settings()
+
+
+@pytest.fixture
+def operator_headers(monkeypatch):
+    """Provide operator authentication headers."""
+    from core.config import reset_settings
+    monkeypatch.setenv("JARVIS_OPERATOR_TOKEN", "test-operator-secret-token")
+    reset_settings()
+    yield {"Authorization": "Bearer test-operator-secret-token"}
+    reset_settings()
+
+
+@pytest.fixture
+def device_headers(monkeypatch):
+    """Provide valid device authentication headers for owned device endpoints."""
+    from core.config import reset_settings
+    devices = json.dumps({
+        "dev-test": {"token": "tok-test-secret-111", "owner_id": "test-owner"},
+    })
+    monkeypatch.setenv("JARVIS_TRUSTED_DEVICES", devices)
+    reset_settings()
+    settings = get_settings()
+    yield {
+        "Authorization": f"Bearer {settings.api_key}",
+        "X-Device-Token": "tok-test-secret-111",
+    }
+    reset_settings()
+
+
+@pytest.fixture
+def app(operator_headers, device_headers, auth_headers):
+    """Create FastAPI app for testing with proper auth setup."""
+    return create_app()
 
 
 # ============================================================
@@ -434,9 +486,10 @@ class TestOrchestratorE2E:
         assert response.needs_confirmation is True
         assert response.confirmation_id is not None
 
-        # User confirms
+        # Operator approves confirmation
         cid = response.confirmation_id
         session_id = response.session_id
+        assert orchestrator._confirmations.approve(cid) is True
         confirm = OrchestratorRequest(
             message="Yes, do it",
             session_id=session_id,
@@ -458,9 +511,8 @@ class TestChatAPIIntegration:
     """Test the full HTTP → Orchestrator → response flow."""
 
     @pytest.mark.asyncio
-    async def test_chat_send_with_mock_provider(self):
+    async def test_chat_send_with_mock_provider(self, app, device_headers):
         from httpx import AsyncClient, ASGITransport
-        from server.app import create_app
 
         # Patch the chat router's LLM provider to use mock
         import server.routers.chat as chat_module
@@ -469,13 +521,13 @@ class TestChatAPIIntegration:
         mock_llm = MockLLMProvider()
         chat_module._orchestrator = Orchestrator(llm_provider=mock_llm)
 
-        app = create_app()
         transport = ASGITransport(app=app)
 
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.post(
                 "/api/chat/send",
                 json={"message": "Hello JARVIS"},
+                headers=device_headers,
             )
             assert response.status_code == 200
             data = response.json()
@@ -484,31 +536,33 @@ class TestChatAPIIntegration:
             assert len(data["response_text"]) > 0
 
     @pytest.mark.asyncio
-    async def test_chat_confirm_endpoint(self):
+    async def test_chat_confirm_endpoint(self, app, operator_headers):
         from httpx import AsyncClient, ASGITransport
-        from server.app import create_app
 
-        app = create_app()
         transport = ASGITransport(app=app)
 
         async with AsyncClient(transport=transport, base_url="http://test") as client:
+            # Test with non-existent confirmation - should return 404
             response = await client.post(
                 "/api/chat/confirm",
                 json={"confirmation_id": "test-cid-123", "approved": True},
+                headers=operator_headers,
             )
-            assert response.status_code == 200
+            assert response.status_code == 404
             data = response.json()
-            assert data["status"] == "confirmed"
+            assert "detail" in data
+            assert "not found" in data["detail"].lower()
 
     @pytest.mark.asyncio
-    async def test_chat_pending_endpoint(self):
+    async def test_chat_pending_endpoint(self, app, auth_headers):
         from httpx import AsyncClient, ASGITransport
-        from server.app import create_app
 
-        app = create_app()
         transport = ASGITransport(app=app)
 
         async with AsyncClient(transport=transport, base_url="http://test") as client:
-            response = await client.get("/api/chat/confirm/pending")
+            response = await client.get(
+                "/api/chat/confirm/pending",
+                headers=auth_headers,
+            )
             assert response.status_code == 200
             assert isinstance(response.json(), list)

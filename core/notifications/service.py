@@ -112,15 +112,23 @@ class NotificationService:
             "notification stored as pending"
         )
 
-    async def _load_index(self) -> List[str]:
+    def _index_key(self, owner_id: str) -> str:
+        """Get the owner-scoped index key."""
+        return f"{_INDEX_KEY}:{owner_id}"
+
+    def _notification_key(self, notification_id: str) -> str:
+        """Get the notification key (not owner-scoped, but owner is in the value)."""
+        return f"{_KEY_PREFIX}{notification_id}"
+
+    async def _load_index(self, owner_id: str) -> List[str]:
         memory = self._get_memory()
-        entry = await memory.get(_INDEX_KEY)
+        entry = await memory.get(self._index_key(owner_id), owner_id=owner_id)
         if entry is None:
             return []
         return list(entry.value) if isinstance(entry.value, list) else []
 
-    async def _save_index(self, ids: List[str]) -> None:
-        await self._get_memory().set(_INDEX_KEY, ids, category=_CATEGORY)
+    async def _save_index(self, ids: List[str], owner_id: str) -> None:
+        await self._get_memory().set(self._index_key(owner_id), ids, owner_id=owner_id, category=_CATEGORY)
 
     async def create(
         self,
@@ -128,6 +136,8 @@ class NotificationService:
         message: str,
         priority: str = "normal",
         channel: str = "push",
+        *,
+        owner_id: str
     ) -> Dict[str, Any]:
         """Validate, persist as pending, then attempt delivery via provider."""
         if priority not in PRIORITIES:
@@ -148,17 +158,18 @@ class NotificationService:
             "error": None,
         }
         memory = self._get_memory()
-        await memory.set(_KEY_PREFIX + notification_id, notification, category=_CATEGORY)
-        index = await self._load_index()
+        nkey = self._notification_key(notification_id)
+        await memory.set(nkey, notification, owner_id=owner_id, category=_CATEGORY)
+        index = await self._load_index(owner_id)
         if notification_id not in index:
             index.append(notification_id)
-            await self._save_index(index)
+            await self._save_index(index, owner_id)
 
         provider = self._provider_for(channel)
         if provider is None:
             notification["status"] = NotificationStatus.FAILED
             notification["error"] = "no webhook destination configured (JARVIS_NOTIFICATION_WEBHOOK_URL is empty)"
-            await memory.set(_KEY_PREFIX + notification_id, notification, category=_CATEGORY)
+            await memory.set(nkey, notification, owner_id=owner_id, category=_CATEGORY)
             logger.warning("notification %s failed: no webhook configured", notification_id)
             return notification
 
@@ -173,20 +184,20 @@ class NotificationService:
             notification["status"] = NotificationStatus.FAILED
             notification["error"] = outcome.get("error", "delivery failed")
             logger.warning("notification %s failed via %s", notification_id, channel)
-        await memory.set(_KEY_PREFIX + notification_id, notification, category=_CATEGORY)
+        await memory.set(nkey, notification, owner_id=owner_id, category=_CATEGORY)
         return notification
 
-    async def get(self, notification_id: str) -> Optional[Dict[str, Any]]:
+    async def get(self, notification_id: str, *, owner_id: str) -> Optional[Dict[str, Any]]:
         """Fetch one notification by id (None when unknown)."""
-        entry = await self._get_memory().get(_KEY_PREFIX + notification_id)
+        entry = await self._get_memory().get(self._notification_key(notification_id), owner_id=owner_id)
         return dict(entry.value) if entry is not None else None
 
-    async def list_pending(self) -> List[Dict[str, Any]]:
+    async def list_pending(self, *, owner_id: str) -> List[Dict[str, Any]]:
         """List pending notifications in creation order. Never mutates state."""
         memory = self._get_memory()
         pending = []
-        for notification_id in await self._load_index():
-            entry = await memory.get(_KEY_PREFIX + notification_id)
+        for notification_id in await self._load_index(owner_id):
+            entry = await memory.get(self._notification_key(notification_id), owner_id=owner_id)
             if entry is not None and entry.value.get("status") == NotificationStatus.PENDING:
                 pending.append(dict(entry.value))
         return pending

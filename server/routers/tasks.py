@@ -7,7 +7,8 @@ from pydantic import BaseModel, Field
 from core.task.manager import TaskManager
 from core.contracts.enums import TaskStatus
 from core.logger import get_logger
-from security.auth import optional_node_auth
+from security.auth import require_owned_device_identity, DeviceIdentity
+from core.execution_context import TrustedExecutionContext
 
 logger = get_logger("jarvis.api.tasks")
 
@@ -41,7 +42,7 @@ class TaskUpdateRequest(BaseModel):
 @router.post("/", response_model=Dict[str, Any])
 async def create_task(
     request: TaskCreateRequest,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Create a new task."""
     try:
@@ -52,6 +53,7 @@ async def create_task(
             priority=request.priority,
             conversation_id=request.conversation_id,
             device_id=request.device_id,
+            owner_id=identity.owner_id,
         )
         return {
             "task_id": task.task_id,
@@ -61,19 +63,19 @@ async def create_task(
         }
     except Exception as e:
         logger.error("Create task error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
 async def list_tasks(
     status: Optional[str] = None,
     limit: int = 50,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> List[Dict[str, Any]]:
     """List tasks."""
     try:
         manager = _get_task_manager()
-        tasks = await manager.list_all_tasks(limit=limit)
+        tasks = await manager.list_all_tasks(limit=limit, owner_id=identity.owner_id)
         if status:
             tasks = [t for t in tasks if t.status.value == status]
         return [
@@ -87,18 +89,18 @@ async def list_tasks(
         ]
     except Exception as e:
         logger.error("List tasks error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/{task_id}", response_model=Dict[str, Any])
 async def get_task(
     task_id: str,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Get a specific task."""
     try:
         manager = _get_task_manager()
-        task = await manager.get_task(task_id)
+        task = await manager.get_task(task_id, owner_id=identity.owner_id)
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
         return {
@@ -113,14 +115,14 @@ async def get_task(
         raise
     except Exception as e:
         logger.error("Get task error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.patch("/{task_id}", response_model=Dict[str, Any])
 async def update_task(
     task_id: str,
     request: TaskUpdateRequest,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Update a task."""
     try:
@@ -133,60 +135,68 @@ async def update_task(
         if request.error is not None:
             # No singular `error` column exists (schema uses `errors`).
             # Append to the preserved error history instead.
-            task = await manager.get_task(task_id)
+            task = await manager.get_task(task_id, owner_id=identity.owner_id)
             history = list(task.errors) if task and isinstance(task.errors, list) else []
             history.append(request.error)
             updates["errors"] = history
         if request.progress_pct is not None:
             updates["progress_pct"] = request.progress_pct
 
-        await manager.update_task(task_id, **updates)
+        await manager.update_task(task_id, owner_id=identity.owner_id, **updates)
         return {"status": "updated", "task_id": task_id}
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Task not found")
     except Exception as e:
         logger.error("Update task error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/{task_id}/cancel")
 async def cancel_task(
     task_id: str,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Cancel a task."""
     try:
         manager = _get_task_manager()
-        await manager.cancel_task(task_id)
+        await manager.cancel_task(task_id, owner_id=identity.owner_id)
         return {"status": "cancelled", "task_id": task_id}
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Task not found")
     except Exception as e:
         logger.error("Cancel task error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/{task_id}/pause")
 async def pause_task(
     task_id: str,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Pause a task."""
     try:
         manager = _get_task_manager()
-        await manager.pause_task(task_id)
+        await manager.pause_task(task_id, owner_id=identity.owner_id)
         return {"status": "paused", "task_id": task_id}
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Task not found")
     except Exception as e:
         logger.error("Pause task error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/{task_id}/resume")
 async def resume_task(
     task_id: str,
-    _token: str = Depends(optional_node_auth),
+    identity: DeviceIdentity = Depends(require_owned_device_identity),
 ) -> Dict[str, Any]:
     """Resume a paused task."""
     try:
         manager = _get_task_manager()
-        await manager.resume_task(task_id)
+        await manager.resume_task(task_id, owner_id=identity.owner_id)
         return {"status": "resumed", "task_id": task_id}
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Task not found")
     except Exception as e:
         logger.error("Resume task error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")

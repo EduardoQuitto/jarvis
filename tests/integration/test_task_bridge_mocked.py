@@ -103,40 +103,43 @@ def task_bridge(monkeypatch):
     return dtc, server
 
 
+_OWNER = "test-owner"
+
+
 @pytest.mark.asyncio
 async def test_core_to_server_task_roundtrip(task_bridge):
     dtc, server = task_bridge
-    created = await dtc.create_task(objective="prepare report", conversation_id="sess-7")
+    created = await dtc.create_task(objective="prepare report", conversation_id="sess-7", owner_id=_OWNER)
     assert created.task_id.startswith("task-")
     assert created.status == TaskStatus.PENDING
     assert server.tasks[created.task_id]["device_id"] == "jarvis-core"
     assert server.tasks[created.task_id]["conversation_id"] == "sess-7"
 
-    fetched = await dtc.get_task(created.task_id)
+    fetched = await dtc.get_task(created.task_id, owner_id=_OWNER)
     assert fetched is not None and fetched.objective == "prepare report"
 
-    listed = await dtc.list_tasks()
+    listed = await dtc.list_tasks(owner_id=_OWNER)
     assert [t.task_id for t in listed] == [created.task_id]
 
 
 @pytest.mark.asyncio
 async def test_e2e_create_progress_complete(task_bridge):
     dtc, _ = task_bridge
-    created = await dtc.create_task(objective="e2e lifecycle")
+    created = await dtc.create_task(objective="e2e lifecycle", owner_id=_OWNER)
     task_id = created.task_id
 
-    assert (await dtc.get_task(task_id)).status == TaskStatus.PENDING
+    assert (await dtc.get_task(task_id, owner_id=_OWNER)).status == TaskStatus.PENDING
 
-    progressed = await dtc.update_progress(task_id, 50.0)
+    progressed = await dtc.update_progress(task_id, 50.0, owner_id=_OWNER)
     assert progressed.progress_pct == 50.0
 
-    done = await dtc.complete_task(task_id, result="all good")
+    done = await dtc.complete_task(task_id, result="all good", owner_id=_OWNER)
     assert done.status == TaskStatus.COMPLETED
     assert done.progress_pct == 100.0
     assert done.result == "all good"
 
     # Final read-back from the SERVER source of truth
-    final = await dtc.get_task(task_id)
+    final = await dtc.get_task(task_id, owner_id=_OWNER)
     assert final.status == TaskStatus.COMPLETED
     assert final.result == "all good"
 
@@ -144,8 +147,8 @@ async def test_e2e_create_progress_complete(task_bridge):
 @pytest.mark.asyncio
 async def test_e2e_fail_preserves_errors_history(task_bridge):
     dtc, _ = task_bridge
-    created = await dtc.create_task(objective="flaky job")
-    failed = await dtc.fail_task(created.task_id, error="boom")
+    created = await dtc.create_task(objective="flaky job", owner_id=_OWNER)
+    failed = await dtc.fail_task(created.task_id, error="boom", owner_id=_OWNER)
     assert failed.status == TaskStatus.FAILED
     assert failed.errors == ["boom"]
 
@@ -153,18 +156,18 @@ async def test_e2e_fail_preserves_errors_history(task_bridge):
 @pytest.mark.asyncio
 async def test_e2e_cancel_pause_resume(task_bridge):
     dtc, _ = task_bridge
-    created = await dtc.create_task(objective="controllable job")
+    created = await dtc.create_task(objective="controllable job", owner_id=_OWNER)
     task_id = created.task_id
 
-    assert (await dtc.pause_task(task_id)).status == TaskStatus.PENDING
-    assert (await dtc.resume_task(task_id)).status == TaskStatus.RUNNING
-    assert (await dtc.cancel_task(task_id)).status == TaskStatus.CANCELLED
+    assert (await dtc.pause_task(task_id, owner_id=_OWNER)).status == TaskStatus.PENDING
+    assert (await dtc.resume_task(task_id, owner_id=_OWNER)).status == TaskStatus.RUNNING
+    assert (await dtc.cancel_task(task_id, owner_id=_OWNER)).status == TaskStatus.CANCELLED
 
-    assert await dtc.get_task("task-does-not-exist") is None
+    assert await dtc.get_task("task-does-not-exist", owner_id=_OWNER) is None
 
 
 @pytest.mark.asyncio
 async def test_bearer_auth_on_every_call(task_bridge):
     dtc, server = task_bridge
-    await dtc.create_task(objective="auth check")
+    await dtc.create_task(objective="auth check", owner_id=_OWNER)
     assert server.auth_headers and all(h == "Bearer test-key" for h in server.auth_headers)

@@ -112,7 +112,7 @@ async def send_heartbeat(
         return {"status": "ok"}
     except Exception as e:
         logger.error("Heartbeat error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error during heartbeat.")
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
@@ -141,7 +141,7 @@ async def list_devices(
         ]
     except Exception as e:
         logger.error("List devices error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error while listing devices.")
 
 
 @router.get("/online", response_model=List[Dict[str, Any]])
@@ -166,7 +166,7 @@ async def list_online_devices(
         ]
     except Exception as e:
         logger.error("Online devices error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error while listing online devices.")
 
 
 @router.get("/summary")
@@ -180,7 +180,7 @@ async def device_summary(
         return await router.get_status_summary()
     except Exception as e:
         logger.error("Device summary error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error while getting device summary.")
 
 
 @router.delete("/{device_id}")
@@ -195,4 +195,4 @@ async def remove_device(
         return {"status": "removed", "device_id": device_id}
     except Exception as e:
         logger.error("Remove device error: %s", str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error during device removal.")

@@ -28,20 +28,20 @@ class _StubCentral:
         if self.fail_with is not None:
             raise self.fail_with
 
-    async def create_conversation(self, conversation_id, title=None, device_id=None):
+    async def create_conversation(self, conversation_id, title=None, device_id=None, owner_id=None, anon_session_id=None):
         self._maybe_fail("create_conversation")
         self.calls.append(("create", conversation_id))
         self.sessions[conversation_id] = {"id": conversation_id, "title": title,
                                           "device_id": device_id, "messages": []}
         return {"id": conversation_id, "created": True}
 
-    async def list_conversations(self, limit=20):
+    async def list_conversations(self, limit=20, owner_id=None, anon_session_id=None):
         self._maybe_fail("list_conversations")
         return [{"id": sid, "title": s["title"], "device_id": s["device_id"],
                  "message_count": len(s["messages"])}
                 for sid, s in list(self.sessions.items())[:limit]]
 
-    async def get_conversation(self, conversation_id):
+    async def get_conversation(self, conversation_id, owner_id=None, anon_session_id=None):
         self._maybe_fail("get_conversation")
         s = self.sessions.get(conversation_id)
         if s is None:
@@ -49,12 +49,13 @@ class _StubCentral:
         return {"id": conversation_id, "title": s["title"],
                 "device_id": s["device_id"], "message_count": len(s["messages"])}
 
-    async def get_messages(self, conversation_id, limit=50):
+    async def get_messages(self, conversation_id, limit=50, owner_id=None, anon_session_id=None):
         self._maybe_fail("get_messages")
         return self.sessions[conversation_id]["messages"][-limit:]
 
     async def append_message(self, conversation_id, role, content,
-                             tool_calls_json=None, tool_call_id=None, name=None):
+                             tool_calls_json=None, tool_call_id=None, name=None,
+                             owner_id=None, anon_session_id=None):
         self._maybe_fail("append_message")
         self.calls.append(("append", conversation_id, role))
         self.sessions[conversation_id]["messages"].append({
@@ -215,12 +216,19 @@ async def test_orchestrator_turn_over_central_state_stays_valid():
 
 
 @pytest.mark.asyncio
-async def test_conversations_api_crud():
+async def test_conversations_api_crud(monkeypatch):
     from httpx import AsyncClient, ASGITransport
     from server.app import create_app
 
+    monkeypatch.setenv("JARVIS_TRUSTED_DEVICES", json.dumps({
+        "dev-test": {"token": "tok-test-secret-111", "owner_id": "test-owner"},
+    }))
+    reset_settings()
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
+    headers = {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "tok-test-secret-111",
+    }
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         created = (await client.post("/api/conversations/",
@@ -249,12 +257,19 @@ async def test_conversations_api_crud():
 
 
 @pytest.mark.asyncio
-async def test_conversations_api_preserves_tool_sequence():
+async def test_conversations_api_preserves_tool_sequence(monkeypatch):
     from httpx import AsyncClient, ASGITransport
     from server.app import create_app
 
+    monkeypatch.setenv("JARVIS_TRUSTED_DEVICES", json.dumps({
+        "dev-test": {"token": "tok-test-secret-111", "owner_id": "test-owner"},
+    }))
+    reset_settings()
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
+    headers = {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "tok-test-secret-111",
+    }
     transport = ASGITransport(app=app)
     tool_calls = json.dumps([{"id": "call-1", "type": "function",
                               "function": {"name": "echo", "arguments": {"message": "hi"}}}])

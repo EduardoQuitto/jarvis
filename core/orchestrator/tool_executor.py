@@ -52,6 +52,7 @@ class ToolExecutor:
         call_id: Optional[str] = None,
         operator_direct: bool = False,
         source: str = "orchestrator",
+        execution_context: Optional[Any] = None,
     ) -> OrchestratorToolResult:
         """Execute a single tool call from the LLM.
 
@@ -61,6 +62,8 @@ class ToolExecutor:
             call_id: Unique call identifier
             operator_direct: True only when called from authenticated REST endpoint
             source: Origin of the request (propagated to ToolRegistry -> PolicyEngine)
+            execution_context: Trusted execution context (owner_id) injected
+                outside of LLM args. Never from client/LLM.
 
         Returns an OrchestratorToolResult with the outcome.
         """
@@ -75,6 +78,7 @@ class ToolExecutor:
             parameters=arguments,
             confirmed=operator_direct,
             source=source,
+            execution_context=execution_context,
         )
 
         return OrchestratorToolResult(

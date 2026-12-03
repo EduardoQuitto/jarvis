@@ -160,22 +160,31 @@ class PolicyEngine:
                 return PolicyDecision.need_operator(
                     f"Tool '{tool.name}' is classified RED. "
                     f"Source '{source}' cannot confirm RED actions. "
-                    f"Explicit operator (authenticated REST) confirmation required."
+                    f"Explicit operator confirmation required."
                 )
             if source in YELLOW_CAPABLE_SOURCES:
                 # Orchestrator can confirm YELLOW but NOT RED
                 return PolicyDecision.need_operator(
                     f"Tool '{tool.name}' is classified RED. "
                     f"The orchestrator cannot confirm RED actions. "
-                    f"Explicit operator (authenticated REST) confirmation required."
+                    f"Explicit operator confirmation required."
                 )
             if settings.confirm_red_actions and not effective_confirmed:
                 return PolicyDecision.need_operator(
                     f"Tool '{tool.name}' is classified RED (requires explicit high-privilege confirmation)."
                 )
             if source in OPERATOR_SOURCES:
+                # Autenticacao de operador nao e, por si so, aprovacao da acao.
+                # RED e permitido apenas quando effective_confirmed eh True,
+                # ou seja, apos uma confirmacao explícita validada servidor-side.
+                if not effective_confirmed:
+                    return PolicyDecision.need_operator(
+                        f"Tool '{tool.name}' is classified RED. "
+                        f"Operator authentication is not approval; "
+                        f"explicit operator confirmation required."
+                    )
                 return PolicyDecision.allow(
-                    "Action is classified RED and explicit operator confirmation was provided."
+                    f"Tool '{tool.name}' is classified RED and explicit operator confirmation was provided."
                 )
             return PolicyDecision.deny(
                 f"Tool '{tool.name}' is classified RED. "

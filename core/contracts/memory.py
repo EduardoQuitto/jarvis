@@ -38,23 +38,28 @@ class BaseMemoryProvider(ABC):
         pass
 
     @abstractmethod
-    async def set(self, key: str, value: Any, category: str = "general") -> None:
+    async def set(self, key: str, value: Any, *, owner_id: str, category: str = "general") -> None:
         """Store or update a key-value pair."""
         pass
 
     @abstractmethod
-    async def get(self, key: str) -> Optional[MemoryEntry]:
+    async def get(self, key: str, *, owner_id: str) -> Optional[MemoryEntry]:
         """Retrieve a key-value pair by key."""
         pass
 
     @abstractmethod
-    async def delete(self, key: str) -> bool:
+    async def delete(self, key: str, *, owner_id: str) -> bool:
         """Delete a key-value pair by key."""
         pass
 
     @abstractmethod
-    async def list_by_category(self, category: str) -> List[MemoryEntry]:
+    async def list_by_category(self, category: str, *, owner_id: str) -> List[MemoryEntry]:
         """List all entries under a specific category."""
+        pass
+
+    @abstractmethod
+    async def search_memory(self, query: str, *, owner_id: str, limit: int = 10) -> list:
+        """Search memory entries."""
         pass
 
     @abstractmethod

@@ -277,7 +277,7 @@ async def test_gateway_returns_503_for_unprovisioned_core_without_fallback(
     import server.routers.chat as chat_module
 
     _server_role(monkeypatch)
-    _set_trusted_devices(monkeypatch, {})
+    headers = _client_headers(monkeypatch)
     mem, registry = _seeded_registry(tmp_path, None)
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
         ip_address="10.9.9.9", port=9999,
@@ -287,7 +287,6 @@ async def test_gateway_returns_503_for_unprovisioned_core_without_fallback(
     monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _FakeHttpxClient)
 
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
             "/api/chat/send", json={"message": "hi"}, headers=headers,
@@ -352,6 +351,20 @@ def _server_role(monkeypatch):
     reset_settings()
 
 
+def _client_headers(monkeypatch, extra_devices=None):
+    """Provision an owned client device and return valid gateway auth headers."""
+    devices = dict(extra_devices or {})
+    devices["test-client"] = {
+        "token": "client-device-token-0123456789",
+        "owner_id": "test-owner",
+    }
+    _set_trusted_devices(monkeypatch, devices)
+    return {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "client-device-token-0123456789",
+    }
+
+
 @pytest.mark.asyncio
 async def test_gateway_send_forwards_on_server_role(monkeypatch):
     from httpx import AsyncClient, ASGITransport
@@ -359,12 +372,12 @@ async def test_gateway_send_forwards_on_server_role(monkeypatch):
     import server.routers.chat as chat_module
 
     _server_role(monkeypatch)
+    headers = _client_headers(monkeypatch)
     payload = {"session_id": "s", "response_text": "from core", "tool_calls": [],
                "needs_confirmation": False, "confirmation_id": None,
                "confirmation_details": None, "iterations_used": 1}
     with patch("server.routers.chat.forward_chat_send", new=AsyncMock(return_value=payload)) as mock_forward:
         app = create_app()
-        headers = {"Authorization": f"Bearer {get_settings().api_key}"}
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.post("/api/chat/send", json={"message": "hi"}, headers=headers)
@@ -384,10 +397,10 @@ async def test_gateway_send_503_without_core(tmp_path, monkeypatch):
     import server.compute as compute_mod
 
     _server_role(monkeypatch)
+    headers = _client_headers(monkeypatch)
     mem = SQLiteMemoryProvider(db_path=str(tmp_path / "gw-empty.db"))
     monkeypatch.setattr(compute_mod, "_registry", DeviceRegistry(memory=mem))
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post("/api/chat/send", json={"message": "hi"}, headers=headers)
@@ -402,7 +415,14 @@ async def test_gateway_stream_proxies_sse_frames(tmp_path, monkeypatch):
     import server.compute as compute_mod
 
     _server_role(monkeypatch)
-    _trusted_core(monkeypatch)
+    headers = _client_headers(monkeypatch, extra_devices={
+        "jarvis-core": {
+            "token": "test-device-token-0123456789",
+            "device_type": "CORE",
+            "capabilities": ["llm"],
+            "endpoint": "http://192.168.0.8:8000",
+        }
+    })
     # A compute node must exist: the handler pre-selects for an eager 503.
     mem = SQLiteMemoryProvider(db_path=str(tmp_path / "gw-seed.db"))
     seeded = DeviceRegistry(memory=mem)
@@ -423,7 +443,6 @@ async def test_gateway_stream_proxies_sse_frames(tmp_path, monkeypatch):
 
     with patch("server.routers.chat.forward_chat_stream", side_effect=_fake_factory):
         app = create_app()
-        headers = {"Authorization": f"Bearer {get_settings().api_key}"}
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             async with client.stream("POST", "/api/chat/stream",
@@ -441,10 +460,10 @@ async def test_gateway_stream_503_without_core(tmp_path, monkeypatch):
     import server.compute as compute_mod
 
     _server_role(monkeypatch)
+    headers = _client_headers(monkeypatch)
     mem = SQLiteMemoryProvider(db_path=str(tmp_path / "gw-empty2.db"))
     monkeypatch.setattr(compute_mod, "_registry", DeviceRegistry(memory=mem))
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         async with client.stream("POST", "/api/chat/stream",
@@ -550,3 +569,134 @@ async def test_devices_list_exposes_compute_fields(monkeypatch):
     assert core["port"] == 8000
     assert "llm" in core["capabilities"]
     assert core["status"] == "ONLINE"
+
+
+@pytest.mark.asyncio
+async def test_forward_chat_send_timeout_raises_compute_unavailable(tmp_path, monkeypatch):
+    import asyncio
+    import httpx
+    import server.compute as compute_mod
+    from server.compute import ComputeUnavailable
+
+    mem, registry = _seeded_registry(tmp_path, None)
+    await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs()))
+    _trusted_core(monkeypatch)
+    monkeypatch.setattr(compute_mod, "_registry", registry)
+
+    class _TimeoutClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("CORE timed out")
+
+    monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _TimeoutClient)
+    with pytest.raises(ComputeUnavailable):
+        await compute_mod.forward_chat_send({"message": "hi"})
+
+
+@pytest.mark.asyncio
+async def test_forward_chat_stream_timeout_raises_compute_unavailable(tmp_path, monkeypatch):
+    import httpx
+    import server.compute as compute_mod
+    from server.compute import ComputeUnavailable
+
+    mem, registry = _seeded_registry(tmp_path, None)
+    await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs()))
+    _trusted_core(monkeypatch)
+    monkeypatch.setattr(compute_mod, "_registry", registry)
+
+    class _TimeoutStreamClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def stream(self, *args, **kwargs):
+            raise httpx.ReadTimeout("CORE stream timed out")
+
+    monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _TimeoutStreamClient)
+    with pytest.raises(ComputeUnavailable):
+        async for _ in compute_mod.forward_chat_stream({"message": "hi"}):
+            pass
+
+
+@pytest.mark.asyncio
+async def test_gateway_recovers_when_core_comes_back(tmp_path, monkeypatch):
+    from httpx import AsyncClient, ASGITransport
+    from server.app import create_app
+    import server.compute as compute_mod
+
+    _server_role(monkeypatch)
+    headers = _client_headers(monkeypatch, extra_devices={
+        "jarvis-core": {
+            "token": "test-device-token-0123456789",
+            "device_type": "CORE",
+            "capabilities": ["llm"],
+            "endpoint": "http://192.168.0.8:8000",
+        }
+    })
+    mem, registry = _seeded_registry(tmp_path, None)
+    monkeypatch.setattr(compute_mod, "_registry", registry)
+    _FakeHttpxClient.posted = []
+    _FakeHttpxClient.post_response = MagicMock(
+        status_code=200,
+        json=lambda: {
+            "session_id": "s-rec",
+            "response_text": "recovered",
+            "tool_calls": [],
+            "needs_confirmation": False,
+            "confirmation_id": None,
+            "confirmation_details": None,
+            "iterations_used": 1,
+        },
+    )
+    monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _FakeHttpxClient)
+
+    app = create_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r1 = await client.post("/api/chat/send", json={"message": "hi"}, headers=headers)
+        assert r1.status_code == 503
+
+        await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs()))
+        r2 = await client.post("/api/chat/send", json={"message": "hi"}, headers=headers)
+        assert r2.status_code == 200
+        assert r2.json()["response_text"] == "recovered"
+
+
+@pytest.mark.asyncio
+async def test_forward_chat_send_cancelled_propagates(tmp_path, monkeypatch):
+    import asyncio
+    import server.compute as compute_mod
+
+    mem, registry = _seeded_registry(tmp_path, None)
+    await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs()))
+    _trusted_core(monkeypatch)
+    monkeypatch.setattr(compute_mod, "_registry", registry)
+
+    class _CancelClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _CancelClient)
+    with pytest.raises(asyncio.CancelledError):
+        await compute_mod.forward_chat_send({"message": "hi"})

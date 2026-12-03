@@ -203,6 +203,8 @@ class Agent:
         self,
         message: str,
         session_id: Optional[str] = None,
+        *,
+        owner_id: Optional[str] = None,
     ) -> AgentResult:
         """Execute the agent's objective.
 
@@ -255,6 +257,7 @@ class Agent:
                 session_id = await orchestrator._conversation.create_session(
                     title=f"Agent: {self._spec.name}",
                     device_id=f"agent-{self._agent_id}",
+                    owner_id=owner_id,
                 )
             self._state.session_id = session_id
 

@@ -82,12 +82,36 @@ class RemoteNodeClient:
             )
         return {"X-Device-Token": self.device_token}
 
+    def _device_auth_headers_optional(self) -> Optional[Dict[str, str]]:
+        """Device token header when available, or None to use only the API key.
+
+        Use this for endpoints that identify the CORE node via the Bearer API
+        key (central-state conversation/memory calls). These are still
+        authenticated – the Bearer token is included by _build_headers – but
+        do not require a per-device provisioning token.
+        """
+        if not self.device_token:
+            return None
+        return {"X-Device-Token": self.device_token}
+
+    def _resolve_ssl_verify(self):
+        """Return an SSLContext for HTTPS when TLS/mTLS env vars are set."""
+        if self._transport is not None:
+            return True
+        if self.base_url.startswith("https://"):
+            from security.tls import build_client_ssl_context
+            return build_client_ssl_context(verify=True)
+        return True
+
     def _build_client(self, headers: Optional[Dict[str, str]] = None) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            timeout=self.timeout,
-            headers=self._build_headers(headers),
-            transport=self._transport,
-        )
+        kwargs: Dict[str, Any] = {
+            "timeout": self.timeout,
+            "headers": self._build_headers(headers),
+            "transport": self._transport,
+        }
+        if self._transport is None:
+            kwargs["verify"] = self._resolve_ssl_verify()
+        return httpx.AsyncClient(**kwargs)
 
     def _request_sync(
         self,
@@ -109,11 +133,14 @@ class RemoteNodeClient:
             )
         url = f"{self.base_url}{path}"
         try:
-            with httpx.Client(
-                timeout=self.timeout,
-                headers=self._build_headers(headers),
-                transport=self._transport,
-            ) as client:
+            client_kwargs: Dict[str, Any] = {
+                "timeout": self.timeout,
+                "headers": self._build_headers(headers),
+                "transport": self._transport,
+            }
+            if self._transport is None:
+                client_kwargs["verify"] = self._resolve_ssl_verify()
+            with httpx.Client(**client_kwargs) as client:
                 response = client.request(method, url, json=payload, params=params)
         except httpx.TimeoutException as e:
             logger.error("Remote SERVER timeout (%s %s): %s", method, path, str(e))
@@ -364,6 +391,7 @@ class RemoteNodeClient:
         priority: str = "normal",
         conversation_id: Optional[str] = None,
         device_id: Optional[str] = None,
+        owner_id: str,
     ) -> Dict[str, Any]:
         """POST /api/tasks/ on the remote SERVER. Transport only."""
         if not objective:
@@ -374,6 +402,7 @@ class RemoteNodeClient:
         payload: Dict[str, Any] = {
             "objective": objective,
             "priority": priority,
+            "owner_id": owner_id,
         }
         if context is not None:
             payload["context"] = context
@@ -394,9 +423,10 @@ class RemoteNodeClient:
         *,
         status: Optional[str] = None,
         limit: int = 50,
+        owner_id: str,
     ) -> List[Dict[str, Any]]:
         """GET /api/tasks/ on the remote SERVER. Transport only."""
-        params: Dict[str, Any] = {"limit": limit}
+        params: Dict[str, Any] = {"limit": limit, "owner_id": owner_id}
         if status is not None:
             params["status"] = status
         data = await self._request("GET", "/api/tasks/", params=params)
@@ -407,14 +437,14 @@ class RemoteNodeClient:
             )
         return data
 
-    async def get_task(self, task_id: str) -> Dict[str, Any]:
+    async def get_task(self, task_id: str, *, owner_id: str) -> Dict[str, Any]:
         """GET /api/tasks/{task_id} on the remote SERVER. Transport only."""
         if not task_id:
             raise RemoteNodeError(
                 "Invalid task_id: must be a non-empty string.",
                 kind="client_error",
             )
-        data = await self._request("GET", f"/api/tasks/{task_id}")
+        data = await self._request("GET", f"/api/tasks/{task_id}", params={"owner_id": owner_id})
         if not isinstance(data, dict):
             raise RemoteNodeError(
                 f"Remote SERVER /api/tasks/{task_id} returned an unexpected payload.",
@@ -430,6 +460,7 @@ class RemoteNodeClient:
         result: Optional[str] = None,
         progress_pct: Optional[float] = None,
         error: Optional[str] = None,
+        owner_id: str,
     ) -> Dict[str, Any]:
         """PATCH /api/tasks/{task_id} on the remote SERVER. Transport only.
 
@@ -450,7 +481,7 @@ class RemoteNodeClient:
             payload["progress_pct"] = progress_pct
         if error is not None:
             payload["error"] = error
-        data = await self._request("PATCH", f"/api/tasks/{task_id}", payload=payload)
+        data = await self._request("PATCH", f"/api/tasks/{task_id}", payload=payload, params={"owner_id": owner_id})
         if not isinstance(data, dict):
             raise RemoteNodeError(
                 f"Remote SERVER /api/tasks/{task_id} returned an unexpected payload.",
@@ -458,14 +489,14 @@ class RemoteNodeClient:
             )
         return data
 
-    async def _task_action(self, task_id: str, action: str) -> Dict[str, Any]:
+    async def _task_action(self, task_id: str, action: str, *, owner_id: str) -> Dict[str, Any]:
         """POST /api/tasks/{task_id}/{action} on the remote SERVER."""
         if not task_id:
             raise RemoteNodeError(
                 "Invalid task_id: must be a non-empty string.",
                 kind="client_error",
             )
-        data = await self._request("POST", f"/api/tasks/{task_id}/{action}")
+        data = await self._request("POST", f"/api/tasks/{task_id}/{action}", params={"owner_id": owner_id})
         if not isinstance(data, dict):
             raise RemoteNodeError(
                 f"Remote SERVER /api/tasks/{task_id}/{action} returned an unexpected payload.",
@@ -473,17 +504,17 @@ class RemoteNodeClient:
             )
         return data
 
-    async def cancel_task(self, task_id: str) -> Dict[str, Any]:
+    async def cancel_task(self, task_id: str, *, owner_id: str) -> Dict[str, Any]:
         """POST /api/tasks/{task_id}/cancel on the remote SERVER."""
-        return await self._task_action(task_id, "cancel")
+        return await self._task_action(task_id, "cancel", owner_id=owner_id)
 
-    async def pause_task(self, task_id: str) -> Dict[str, Any]:
+    async def pause_task(self, task_id: str, *, owner_id: str) -> Dict[str, Any]:
         """POST /api/tasks/{task_id}/pause on the remote SERVER."""
-        return await self._task_action(task_id, "pause")
+        return await self._task_action(task_id, "pause", owner_id=owner_id)
 
-    async def resume_task(self, task_id: str) -> Dict[str, Any]:
+    async def resume_task(self, task_id: str, *, owner_id: str) -> Dict[str, Any]:
         """POST /api/tasks/{task_id}/resume on the remote SERVER."""
-        return await self._task_action(task_id, "resume")
+        return await self._task_action(task_id, "resume", owner_id=owner_id)
 
     async def execute_shared_tool(
         self,
@@ -521,6 +552,8 @@ class RemoteNodeClient:
         conversation_id: str,
         title: Optional[str] = None,
         device_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """POST /api/conversations/ on the remote SERVER."""
         if not conversation_id:
@@ -529,11 +562,18 @@ class RemoteNodeClient:
                 kind="client_error",
             )
         payload: Dict[str, Any] = {"conversation_id": conversation_id}
+        if owner_id is not None:
+            payload["owner_id"] = owner_id
+        if anon_session_id is not None:
+            payload["anon_session_id"] = anon_session_id
         if title is not None:
             payload["title"] = title
         if device_id is not None:
             payload["device_id"] = device_id
-        data = await self._request("POST", "/api/conversations/", payload=payload)
+        data = await self._request(
+            "POST", "/api/conversations/", payload=payload,
+            headers=self._device_auth_headers_optional(),
+        )
         if not isinstance(data, dict):
             raise RemoteNodeError(
                 "Remote SERVER /api/conversations/ returned an unexpected payload.",
@@ -541,9 +581,17 @@ class RemoteNodeClient:
             )
         return data
 
-    async def list_conversations(self, *, limit: int = 20) -> List[Dict[str, Any]]:
+    async def list_conversations(self, *, limit: int = 20, owner_id: Optional[str] = None, anon_session_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """GET /api/conversations/ on the remote SERVER."""
-        data = await self._request("GET", "/api/conversations/", params={"limit": limit})
+        params: Dict[str, Any] = {"limit": limit}
+        if owner_id is not None:
+            params["owner_id"] = owner_id
+        if anon_session_id is not None:
+            params["anon_session_id"] = anon_session_id
+        data = await self._request(
+            "GET", "/api/conversations/", params=params,
+            headers=self._device_auth_headers_optional(),
+        )
         if not isinstance(data, list):
             raise RemoteNodeError(
                 "Remote SERVER /api/conversations/ returned an unexpected payload.",
@@ -551,14 +599,22 @@ class RemoteNodeClient:
             )
         return data
 
-    async def get_conversation(self, conversation_id: str) -> Dict[str, Any]:
+    async def get_conversation(self, conversation_id: str, *, owner_id: Optional[str] = None, anon_session_id: Optional[str] = None) -> Dict[str, Any]:
         """GET /api/conversations/{id} on the remote SERVER."""
         if not conversation_id:
             raise RemoteNodeError(
                 "Invalid conversation_id: must be a non-empty string.",
                 kind="client_error",
             )
-        data = await self._request("GET", f"/api/conversations/{conversation_id}")
+        params: Dict[str, Any] = {}
+        if owner_id is not None:
+            params["owner_id"] = owner_id
+        if anon_session_id is not None:
+            params["anon_session_id"] = anon_session_id
+        data = await self._request(
+            "GET", f"/api/conversations/{conversation_id}", params=params,
+            headers=self._device_auth_headers_optional(),
+        )
         if not isinstance(data, dict):
             raise RemoteNodeError(
                 "Remote SERVER conversation lookup returned an unexpected payload.",
@@ -567,7 +623,7 @@ class RemoteNodeClient:
         return data
 
     async def get_conversation_messages(
-        self, conversation_id: str, *, limit: int = 50,
+        self, conversation_id: str, *, limit: int = 50, owner_id: Optional[str] = None, anon_session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """GET /api/conversations/{id}/messages on the remote SERVER."""
         if not conversation_id:
@@ -575,8 +631,14 @@ class RemoteNodeClient:
                 "Invalid conversation_id: must be a non-empty string.",
                 kind="client_error",
             )
+        params: Dict[str, Any] = {"limit": limit}
+        if owner_id is not None:
+            params["owner_id"] = owner_id
+        if anon_session_id is not None:
+            params["anon_session_id"] = anon_session_id
         data = await self._request(
-            "GET", f"/api/conversations/{conversation_id}/messages", params={"limit": limit},
+            "GET", f"/api/conversations/{conversation_id}/messages", params=params,
+            headers=self._device_auth_headers_optional(),
         )
         if not isinstance(data, list):
             raise RemoteNodeError(
@@ -594,6 +656,8 @@ class RemoteNodeClient:
         tool_calls_json: Optional[str] = None,
         tool_call_id: Optional[str] = None,
         name: Optional[str] = None,
+        owner_id: Optional[str] = None,
+        anon_session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """POST /api/conversations/{id}/messages on the remote SERVER."""
         if not conversation_id:
@@ -602,6 +666,10 @@ class RemoteNodeClient:
                 kind="client_error",
             )
         payload: Dict[str, Any] = {"role": role, "content": content}
+        if owner_id is not None:
+            payload["owner_id"] = owner_id
+        if anon_session_id is not None:
+            payload["anon_session_id"] = anon_session_id
         if tool_calls_json is not None:
             payload["tool_calls_json"] = tool_calls_json
         if tool_call_id is not None:
@@ -610,6 +678,7 @@ class RemoteNodeClient:
             payload["name"] = name
         data = await self._request(
             "POST", f"/api/conversations/{conversation_id}/messages", payload=payload,
+            headers=self._device_auth_headers_optional(),
         )
         if not isinstance(data, dict):
             raise RemoteNodeError(
@@ -620,7 +689,7 @@ class RemoteNodeClient:
 
     # --- central memory (transport only) ---
 
-    async def memory_set(self, *, key: str, value: Any, category: str = "general") -> Dict[str, Any]:
+    async def memory_set(self, *, key: str, value: Any, category: str = "general", owner_id: str) -> Dict[str, Any]:
         """POST /api/memory/set on the remote SERVER."""
         if not key:
             raise RemoteNodeError(
@@ -629,7 +698,7 @@ class RemoteNodeClient:
             )
         data = await self._request(
             "POST", "/api/memory/set",
-            payload={"key": key, "value": value, "category": category},
+            payload={"key": key, "value": value, "category": category, "owner_id": owner_id},
         )
         if not isinstance(data, dict):
             raise RemoteNodeError(
@@ -638,14 +707,14 @@ class RemoteNodeClient:
             )
         return data
 
-    async def memory_get(self, key: str) -> Dict[str, Any]:
+    async def memory_get(self, key: str, *, owner_id: str) -> Dict[str, Any]:
         """GET /api/memory/get/{key} on the remote SERVER."""
         if not key:
             raise RemoteNodeError(
                 "Invalid key: must be a non-empty string.",
                 kind="client_error",
             )
-        data = await self._request("GET", f"/api/memory/get/{key}")
+        data = await self._request("GET", f"/api/memory/get/{key}", params={"owner_id": owner_id})
         if not isinstance(data, dict):
             raise RemoteNodeError(
                 "Remote SERVER memory lookup returned an unexpected payload.",
@@ -653,10 +722,10 @@ class RemoteNodeClient:
             )
         return data
 
-    async def memory_search(self, *, query: str, limit: int = 10) -> List[Dict[str, Any]]:
+    async def memory_search(self, *, query: str, limit: int = 10, owner_id: str) -> List[Dict[str, Any]]:
         """POST /api/memory/search on the remote SERVER."""
         data = await self._request(
-            "POST", "/api/memory/search", payload={"query": query, "limit": limit},
+            "POST", "/api/memory/search", payload={"query": query, "limit": limit, "owner_id": owner_id},
         )
         if not isinstance(data, dict) or not isinstance(data.get("results"), list):
             raise RemoteNodeError(
@@ -665,14 +734,14 @@ class RemoteNodeClient:
             )
         return data["results"]
 
-    async def memory_delete(self, key: str) -> Dict[str, Any]:
+    async def memory_delete(self, key: str, *, owner_id: str) -> Dict[str, Any]:
         """DELETE /api/memory/delete/{key} on the remote SERVER."""
         if not key:
             raise RemoteNodeError(
                 "Invalid key: must be a non-empty string.",
                 kind="client_error",
             )
-        data = await self._request("DELETE", f"/api/memory/delete/{key}")
+        data = await self._request("DELETE", f"/api/memory/delete/{key}", params={"owner_id": owner_id})
         if not isinstance(data, dict):
             raise RemoteNodeError(
                 "Remote SERVER memory delete returned an unexpected payload.",

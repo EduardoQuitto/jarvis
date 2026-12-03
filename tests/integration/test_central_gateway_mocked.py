@@ -86,6 +86,7 @@ def _seed_core(monkeypatch, tmp_path):
             "device_type": "CORE",
             "capabilities": ["llm"],
             "endpoint": "http://10.0.0.8:8000",
+            "owner_id": "test-owner",
         }
     }))
     reset_settings()
@@ -112,20 +113,23 @@ async def test_client_server_core_send_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _FakeCoreHttp)
 
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
+    headers = {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "test-device-token-0123456789",
+    }
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post("/api/chat/send",
                                      json={"message": "hello", "session_id": "sess-e2e-1"},
                                      headers=headers)
-    assert response.status_code == 200
-    body = response.json()
-    # Same functional contract as a local answer
-    assert body["session_id"] == "sess-e2e-1"
-    assert body["response_text"] == "core: hello"
-    assert body["tool_calls"] == []
-    assert body["needs_confirmation"] is False
-    assert body["iterations_used"] == 1
+        assert response.status_code == 200
+        body = response.json()
+        # Same functional contract as a local answer
+        assert body["session_id"] == "sess-e2e-1"
+        assert body["response_text"] == "core: hello"
+        assert body["tool_calls"] == []
+        assert body["needs_confirmation"] is False
+        assert body["iterations_used"] == 1
 
 
 @pytest.mark.asyncio
@@ -145,7 +149,10 @@ async def test_client_server_core_stream_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _FakeCoreHttp)
 
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
+    headers = {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "test-device-token-0123456789",
+    }
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         async with client.stream("POST", "/api/chat/stream",
@@ -168,6 +175,15 @@ async def test_gateway_never_invents_answers_without_core(tmp_path, monkeypatch)
     import server.compute as compute_mod
 
     monkeypatch.setenv("JARVIS_NODE_ROLE", "SERVER")
+    monkeypatch.setenv("JARVIS_TRUSTED_DEVICES", json.dumps({
+        "test-device": {
+            "token": "test-device-token-0123456789",
+            "device_type": "CORE",
+            "capabilities": ["llm"],
+            "endpoint": "http://10.0.0.8:8000",
+            "owner_id": "test-owner",
+        }
+    }))
     reset_settings()
     mem = SQLiteMemoryProvider(db_path=str(tmp_path / "gw-none.db"))
     monkeypatch.setattr(compute_mod, "_registry", DeviceRegistry(memory=mem))
@@ -175,7 +191,10 @@ async def test_gateway_never_invents_answers_without_core(tmp_path, monkeypatch)
     monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _FakeCoreHttp)
 
     app = create_app()
-    headers = {"Authorization": f"Bearer {get_settings().api_key}"}
+    headers = {
+        "Authorization": f"Bearer {get_settings().api_key}",
+        "X-Device-Token": "test-device-token-0123456789",
+    }
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post("/api/chat/send",

@@ -56,7 +56,7 @@ class ExternalProvider(BaseLLMProvider):
         provider_name: str = "external",
     ):
         settings = get_settings()
-        self.base_url = (base_url or settings.external_llm_base_url).rstrip("/")
+        self.base_url = (base_url or settings.external_llm_base_url or "").rstrip("/")
         self.model = model or settings.external_llm_model
         self.api_key = api_key or settings.external_llm_api_key
         self.timeout = timeout
