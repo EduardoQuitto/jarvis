@@ -50,6 +50,9 @@ logs/
 # Deepwork (local session state)
 .slim/deepwork/
 
+# Antigravity (local/agent chat & relay state)
+.antigravity/
+
 # OpenCode / Dev tool configs (not part of the product)
 opencode.json
 .ignore
