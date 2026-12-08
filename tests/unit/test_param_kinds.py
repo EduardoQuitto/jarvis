@@ -34,7 +34,7 @@ def test_free_text_allows_realistic_content(registry):
         ("web_search", {"query": REALISTIC_TEXT}),
         ("write_file", {"file_path": "notes.txt", "content": REALISTIC_TEXT}),
         ("create_task", {"objective": REALISTIC_TEXT, "context": '{"a": [1, 2]}'}),
-        ("search_memory", {"query": "user (Sergio) & prefs $x"}),
+        ("search_memory", {"query": "user (Alice) & prefs $x"}),
     ]:
         decision = _eval(registry, tool_name, params)
         assert decision.allowed is True, f"{tool_name} rejected realistic content: {decision.reason}"

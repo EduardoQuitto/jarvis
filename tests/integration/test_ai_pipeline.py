@@ -421,7 +421,7 @@ class TestOrchestratorE2E:
 
         # First message
         request1 = OrchestratorRequest(
-            message="My name is Sergio",
+            message="My name is Alice",
             device_id="test-device",
         )
         response1 = await orchestrator.process_message(request1)
@@ -440,7 +440,7 @@ class TestOrchestratorE2E:
         # Verify conversation history exists
         history = await orchestrator._conversation.get_history(session_id)
         assert len(history) >= 2
-        assert history[0].content == "My name is Sergio"
+        assert history[0].content == "My name is Alice"
 
     @pytest.mark.asyncio
     async def test_create_task_tool(self):

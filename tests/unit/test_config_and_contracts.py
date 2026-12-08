@@ -73,9 +73,9 @@ def test_planner_models_lifecycle():
 
 
 def test_memory_and_audit_models():
-    mem = MemoryEntry(key="user_name", value="Sergio", category="preference")
+    mem = MemoryEntry(key="user_name", value="Alice", category="preference")
     assert mem.key == "user_name"
-    assert mem.value == "Sergio"
+    assert mem.value == "Alice"
 
     audit = AuditEntry(
         node_id="node2-dev",
