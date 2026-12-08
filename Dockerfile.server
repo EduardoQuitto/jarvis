@@ -1,0 +1,74 @@
+# syntax=docker/dockerfile:1
+
+# ==============================================================================
+# J.A.R.V.I.S. SERVER — Production Multi-Stage Dockerfile
+# ==============================================================================
+
+FROM python:3.13-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY pyproject.toml README.md LICENSE ./
+COPY core ./core
+COPY security ./security
+COPY server ./server
+COPY tools ./tools
+COPY memory ./memory
+COPY windows_agent ./windows_agent
+
+RUN pip install --upgrade pip && pip install .
+
+
+FROM python:3.13-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    JARVIS_ENV=production \
+    JARVIS_DEBUG=false \
+    JARVIS_NODE_ROLE=SERVER \
+    JARVIS_HOST=0.0.0.0 \
+    JARVIS_PORT=8000 \
+    JARVIS_DB_PATH=/app/data/jarvis.db
+
+RUN groupadd --gid 10001 jarvis \
+    && useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --create-home jarvis
+
+WORKDIR /app
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=jarvis:jarvis LICENSE README.md ./
+COPY --chown=jarvis:jarvis core ./core
+COPY --chown=jarvis:jarvis security ./security
+COPY --chown=jarvis:jarvis server ./server
+COPY --chown=jarvis:jarvis tools ./tools
+COPY --chown=jarvis:jarvis memory ./memory
+COPY --chown=jarvis:jarvis windows_agent ./windows_agent
+
+RUN mkdir -p /app/data /app/certs && chown -R jarvis:jarvis /app/data /app/certs
+
+USER jarvis
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import os, urllib.request, ssl; \
+scheme = 'https' if os.getenv('JARVIS_TLS_CERT') else 'http'; \
+port = os.getenv('JARVIS_PORT', '8000'); \
+req = urllib.request.Request(f'{scheme}://127.0.0.1:{port}/health', headers={'Authorization': f'Bearer {os.getenv(\"JARVIS_API_KEY\", \"\")}'}); \
+ctx = ssl._create_unverified_context() if scheme == 'https' else None; \
+urllib.request.urlopen(req, timeout=4, context=ctx)"
+
+CMD ["python", "-m", "core.cli", "server"]

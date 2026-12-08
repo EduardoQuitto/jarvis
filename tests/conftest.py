@@ -2,11 +2,46 @@
 
 import gc
 import os
+import time
 import warnings
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.config import reset_settings
+
+
+def _build_test_license_fixture() -> tuple[str, str]:
+    """Generate an ephemeral Ed25519 test keypair and valid license JWT."""
+    priv = Ed25519PrivateKey.generate()
+    priv_pem = priv.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+    pub_pem = priv.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("utf-8")
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "customer_id": "test-suite-customer",
+            "installation_id": "test-suite-install",
+            "max_devices": 100,
+            "tier": "enterprise",
+            "issued_at": now - 60,
+            "expires_at": now + 86400,
+        },
+        priv_pem,
+        algorithm="EdDSA",
+    )
+    return pub_pem, token
+
+
+_TEST_LICENSE_PUBLIC_PEM, _TEST_LICENSE_TOKEN = _build_test_license_fixture()
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +70,13 @@ def _isolate_test_environment(tmp_path, monkeypatch):
     # may contain a key; tests that need it opt in explicitly). This keeps
     # the suite hermetic: no real network, no real credentials.
     monkeypatch.setenv("JARVIS_GOOGLE_API_KEY", "")
+    # 1e. Provide a valid ephemeral test license so existing tests run normally
+    # while production remains fail-closed. License-specific tests override these.
+    monkeypatch.setattr("security.license_manager.EMBEDDED_PUBLIC_KEY_PEM", _TEST_LICENSE_PUBLIC_PEM)
+    monkeypatch.setenv("JARVIS_LICENSE_KEY", _TEST_LICENSE_TOKEN)
+    monkeypatch.setenv("JARVIS_LICENSE_FILE", str(tmp_path / "missing-license.key"))
+    monkeypatch.setenv("JARVIS_LICENSE_GRACE_DAYS", "7")
+    monkeypatch.setenv("JARVIS_LICENSE_SERVER_URL", "")
     reset_settings()
 
     # 2. Reset tool registry

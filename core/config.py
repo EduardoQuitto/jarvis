@@ -175,6 +175,26 @@ class Settings(BaseSettings):
         description="Operator credential for administrative actions",
     )
 
+    # Commercial Licensing
+    license_key: str = Field(
+        default="",
+        description="Signed commercial JWT license key (JARVIS_LICENSE_KEY)",
+    )
+    license_file: str = Field(
+        default="license.key",
+        description="Path to license key file used if JARVIS_LICENSE_KEY is empty",
+    )
+    license_grace_days: int = Field(
+        default=7,
+        ge=0,
+        le=90,
+        description="Grace period in days after license expiration or network failure",
+    )
+    license_server_url: str = Field(
+        default="",
+        description="Optional online license verification endpoint (empty = offline-first)",
+    )
+
     # Security & Allowlist
     allowlist_enabled: bool = Field(default=True, description="Enforce execution allowlists")
     allowed_apps: Dict[str, str] = Field(

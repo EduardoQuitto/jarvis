@@ -1,7 +1,7 @@
 # J.A.R.V.I.S. — Personal Distributed Intelligence
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: Proprietary](https://img.shields.io/badge/license-Proprietary%20%2F%20Commercial-red.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-603%20passing-brightgreen.svg)](#testing)
 [![Architecture](https://img.shields.io/badge/architecture-modular%20%26%20distributed-green.svg)](#architecture)
 
@@ -346,7 +346,9 @@ The test database (`data/jarvis.db`) is **never touched** by tests. Each test ru
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+**Proprietary / Commercial License — All Rights Reserved.**
+
+Copyright (c) 2026 Eduardo Quitto. Todos os direitos reservados. Unauthorized copying, modification, reverse engineering, or commercial use without an express written commercial agreement is strictly prohibited. See [LICENSE](LICENSE) for details.
 
 ---
 

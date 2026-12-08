@@ -34,6 +34,8 @@ htmlcov/
 .env
 .env.*
 !.env.example
+license.key
+license_*.pem
 
 # IDEs & Editors
 .vscode/

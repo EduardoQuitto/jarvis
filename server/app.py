@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
+from security.license_manager import avalidate_current_license, validate_current_license
 from security.rate_limiter import RateLimitMiddleware
 
 from core.config import get_settings
@@ -38,10 +39,58 @@ from server.routers.mcp import router as mcp_router
 
 _app_logger = logging.getLogger("jarvis.server.app")
 
+_UNLICENSED_ALLOWED_PATHS = frozenset({"/health"})
+
+
+class LicenseEnforcementMiddleware(BaseHTTPMiddleware):
+    """Fail-closed middleware blocking operational endpoints without a valid license."""
+
+    async def dispatch(self, request: Request, call_next):
+        if request.url.path in _UNLICENSED_ALLOWED_PATHS:
+            return await call_next(request)
+
+        license_result = getattr(request.app.state, "license_result", None)
+        if license_result is None:
+            license_result = validate_current_license()
+            request.app.state.license_result = license_result
+
+        if not license_result.valid:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": "Valid commercial license required",
+                    "status": "unlicensed",
+                    "reason": license_result.reason or license_result.status.value,
+                },
+            )
+        return await call_next(request)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifecycle event handler for startup and shutdown."""
+    # Startup: Verify commercial license (offline-first, non-crashing so /health reports status)
+    license_result = await avalidate_current_license()
+    app.state.license_result = license_result
+    if not license_result.valid:
+        _app_logger.error(
+            "JARVIS starting in UNLICENSED mode (%s): %s. Operational endpoints are blocked.",
+            license_result.status.value,
+            license_result.reason,
+        )
+    elif license_result.in_grace_period:
+        _app_logger.warning(
+            "JARVIS license expired; running in grace period (%.1f hours remaining).",
+            license_result.grace_remaining_seconds / 3600.0,
+        )
+    else:
+        _app_logger.info(
+            "Commercial license verified (customer=%s, tier=%s, max_devices=%d).",
+            license_result.claims.customer_id if license_result.claims else "unknown",
+            license_result.claims.tier.value if license_result.claims else "unknown",
+            license_result.claims.max_devices if license_result.claims else 0,
+        )
+
     # Startup: Ensure default tools are registered
     registry = get_tool_registry()
     register_default_tools(registry)
@@ -54,6 +103,7 @@ async def lifespan(app: FastAPI):
         app.state.presence = presence
         await presence.start()
     yield
+    app.state.license_result = None
     # Shutdown: stop presence first (cancel heartbeat task, no orphans)
     presence = getattr(app.state, "presence", None)
     if presence is not None:
@@ -147,6 +197,8 @@ def create_app() -> FastAPI:
 
     # Lot 6 -- rate limiting middleware
     app.add_middleware(RateLimitMiddleware)
+    # Commercial licensing enforcement (outer to rate limiter, inner to CORS)
+    app.add_middleware(LicenseEnforcementMiddleware)
 
     # CORS configuration — env-aware
     # Production: same-origin only (no CORS headers)

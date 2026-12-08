@@ -1,21 +1,28 @@
-MIT License
+Proprietary / Commercial License — All Rights Reserved
 
-Copyright (c) 2026 Eduardo
+Copyright (c) 2026 Eduardo Quitto. Todos os direitos reservados.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Este software, incluindo todo o seu código-fonte, binários, imagens Docker,
+documentação e arquivos associados (o "Software"), é propriedade intelectual
+exclusiva de Eduardo Quitto e é protegido pelas leis de direitos autorais e
+tratados internacionais aplicáveis.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+RESTRIÇÕES DE USO:
+É estritamente proibida, sem contrato comercial expresso e autorização prévia
+por escrito do titular dos direitos autorais:
+  1. A cópia, reprodução, distribuição, sublicenciamento, aluguel, venda ou
+     cessão do Software, no todo ou em parte;
+  2. A modificação, adaptação, tradução ou criação de obras derivadas a partir
+     do Software;
+  3. A engenharia reversa, descompilação, desmontagem ou tentativa de extração
+     do código-fonte, chaves criptográficas ou mecanismos de licenciamento;
+  4. O uso comercial, implantação em ambientes de produção, oferta como serviço
+     (SaaS/B2B/white-label) ou integração em produtos de terceiros.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+LICENCIAMENTO COMERCIAL (B2B / INTEGRADORES / WHITE-LABEL):
+O uso em produção ou distribuição autorizada requer uma chave de licença
+comercial válida emitida pelo titular, vinculada ao identificador do cliente,
+instalação e limite de dispositivos contratados.
+
+O SOFTWARE É FORNECIDO "NO ESTADO EM QUE SE ENCONTRA" ("AS IS"), SALVO DISPOSIÇÃO
+EXPRESSA EM CONTRATO COMERCIAL VIGENTE.

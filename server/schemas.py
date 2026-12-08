@@ -31,3 +31,6 @@ class HealthResponse(BaseModel):
     registered_tools_count: int
     system: SystemMetrics
     gpu: Optional[Dict[str, Any]] = None
+    licensed: bool = True
+    license_status: Optional[str] = None
+    license_tier: Optional[str] = None

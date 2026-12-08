@@ -1,0 +1,77 @@
+# J.A.R.V.I.S. — Commercial Production Compose Stack
+# Usage:
+#   docker compose -f docker-compose.prod.yml up -d
+
+services:
+  jarvis-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    image: ${JARVIS_REGISTRY:-ghcr.io/eduardoquitto}/jarvis-server:${JARVIS_IMAGE_TAG:-0.7.5}
+    container_name: jarvis-server
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      JARVIS_ENV: production
+      JARVIS_DEBUG: "false"
+      JARVIS_NODE_ID: ${JARVIS_SERVER_NODE_ID:-jarvis-server}
+      JARVIS_NODE_ROLE: SERVER
+      JARVIS_HOST: 0.0.0.0
+      JARVIS_PORT: 8000
+      JARVIS_DB_PATH: /app/data/jarvis.db
+      JARVIS_LICENSE_KEY: ${JARVIS_LICENSE_KEY:-}
+      JARVIS_LICENSE_FILE: /app/license.key
+      JARVIS_LICENSE_GRACE_DAYS: ${JARVIS_LICENSE_GRACE_DAYS:-7}
+    ports:
+      - "${JARVIS_SERVER_PUBLIC_PORT:-8000}:8000"
+    volumes:
+      - jarvis_server_data:/app/data
+      - ./certs:/app/certs:ro
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - jarvis-net
+
+  jarvis-core:
+    build:
+      context: .
+      dockerfile: Dockerfile.core
+    image: ${JARVIS_REGISTRY:-ghcr.io/eduardoquitto}/jarvis-core:${JARVIS_IMAGE_TAG:-0.7.5}
+    container_name: jarvis-core
+    restart: unless-stopped
+    depends_on:
+      jarvis-server:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      JARVIS_ENV: production
+      JARVIS_DEBUG: "false"
+      JARVIS_NODE_ID: ${JARVIS_CORE_NODE_ID:-jarvis-core}
+      JARVIS_NODE_ROLE: CORE
+      JARVIS_HOST: 0.0.0.0
+      JARVIS_PORT: 8000
+      JARVIS_DB_PATH: /app/data/jarvis-core.db
+      JARVIS_SERVER_URL: ${JARVIS_CORE_SERVER_URL:-https://jarvis-server:8000}
+      JARVIS_CENTRAL_STATE_ENABLED: "true"
+      JARVIS_LICENSE_KEY: ${JARVIS_LICENSE_KEY:-}
+      JARVIS_LICENSE_FILE: /app/license.key
+      JARVIS_LICENSE_GRACE_DAYS: ${JARVIS_LICENSE_GRACE_DAYS:-7}
+    volumes:
+      - jarvis_core_data:/app/data
+      - ./certs:/app/certs:ro
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - jarvis-net
+
+volumes:
+  jarvis_server_data:
+  jarvis_core_data:
+
+networks:
+  jarvis-net:
+    driver: bridge
