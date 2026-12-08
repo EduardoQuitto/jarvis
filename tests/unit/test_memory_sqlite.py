@@ -22,7 +22,7 @@ async def test_memory_key_value_crud(memory_provider):
     owner = "owner-test"
     # Set
     await memory_provider.set("user_theme", "dark", category="preferences", owner_id=owner)
-    await memory_provider.set("active_workspace", {"name": "Eryndor", "path": "C:/Projects/Eryndor"}, category="workspace", owner_id=owner)
+    await memory_provider.set("active_workspace", {"name": "SampleProject", "path": "C:/Projects/SampleProject"}, category="workspace", owner_id=owner)
 
     # Get
     theme_entry = await memory_provider.get("user_theme", owner_id=owner)
@@ -32,7 +32,7 @@ async def test_memory_key_value_crud(memory_provider):
 
     workspace_entry = await memory_provider.get("active_workspace", owner_id=owner)
     assert workspace_entry is not None
-    assert workspace_entry.value["name"] == "Eryndor"
+    assert workspace_entry.value["name"] == "SampleProject"
 
     # Non existent
     missing = await memory_provider.get("unknown_key", owner_id=owner)

@@ -36,12 +36,12 @@ def test_remote_bridge_config_defaults(monkeypatch):
 
 
 def test_remote_bridge_config_from_env(monkeypatch):
-    monkeypatch.setenv("JARVIS_SERVER_URL", "http://192.168.0.13:8000")
+    monkeypatch.setenv("JARVIS_SERVER_URL", "http://192.0.2.20:8000")
     monkeypatch.setenv("JARVIS_SERVER_API_KEY", "secret-key")
     monkeypatch.setenv("JARVIS_SERVER_TIMEOUT", "12.5")
     reset_settings()
     settings = get_settings()
-    assert settings.server_url == "http://192.168.0.13:8000"
+    assert settings.server_url == "http://192.0.2.20:8000"
     assert settings.server_api_key == "secret-key"
     assert settings.server_timeout == 12.5
 
@@ -333,7 +333,7 @@ def test_registry_skips_remote_tool_when_unconfigured(monkeypatch):
 
 
 def test_registry_includes_remote_tool_when_configured(monkeypatch):
-    monkeypatch.setenv("JARVIS_SERVER_URL", "http://192.168.0.13:8000")
+    monkeypatch.setenv("JARVIS_SERVER_URL", "http://192.0.2.20:8000")
     reset_settings()
     registry = ToolRegistry()
     from tools import register_default_tools
@@ -350,7 +350,7 @@ def test_register_remote_tool_helper(monkeypatch):
     assert register_remote_tool(registry) is False
     assert registry.get("remote_server_tool") is None
 
-    monkeypatch.setenv("JARVIS_SERVER_URL", "http://192.168.0.13:8000")
+    monkeypatch.setenv("JARVIS_SERVER_URL", "http://192.0.2.20:8000")
     reset_settings()
     assert register_remote_tool(registry) is True
     assert registry.get("remote_server_tool") is not None

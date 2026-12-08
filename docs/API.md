@@ -144,7 +144,7 @@ event: text_delta
 data: {"text": "Olá", "session_id": "sess-abc123"}
 
 event: done
-data: {"session_id": "sess-abc123", "response_text": "Olá Eduardo", "iterations_used": 1, "needs_confirmation": false}
+data: {"session_id": "sess-abc123", "response_text": "Olá, usuário", "iterations_used": 1, "needs_confirmation": false}
 ```
 * **Eventos possíveis:** `start`, `thinking`, `text_delta`, `tool_call`, `tool_result`, `waiting_confirmation` (com `confirmation_id`, `tool_name`, `security_level`, `reason`), `error`, `done`. Todo stream termina com `done`; falhas também emitem `error` antes.
 * **Confirmação via stream:** YELLOW/RED pausa com `waiting_confirmation` + `done` (`needs_confirmation: true`); após aprovar, o cliente abre outro stream (mesmo `session_id` + `confirmation_id` + `approved: true`).
@@ -172,5 +172,5 @@ JARVIS_API_KEY=your-secret-key
 JARVIS_EXTERNAL_LLM_API_KEY=gsk_...
 JARVIS_EXTERNAL_LLM_BASE_URL=https://api.groq.com/openai/v1
 JARVIS_EXTERNAL_LLM_MODEL=llama-3.3-70b-versatile
-JARVIS_NET_ALLOW_PRIVATE_NETWORKS=["192.168.1.0/24"]  # opt-in LAN access
+JARVIS_NET_ALLOW_PRIVATE_NETWORKS=["<LOCAL_SUBNET_CIDR>"]  # opt-in LAN access
 ```

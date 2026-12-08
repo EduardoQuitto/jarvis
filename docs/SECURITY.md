@@ -109,7 +109,7 @@ Tools locais (read_file, launch_application, list_dir) expõem informação sens
 * Validação de URL: scheme http/https, sem credenciais, sem localhost.
 * DNS resolution + verificação de IP resultante.
 * Redirect hop-by-hop: cada redirect é validado separadamente (máx 5 hops).
-* **Opt-in para LAN**: `JARVIS_NET_ALLOW_PRIVATE_NETWORKS=["192.168.1.0/24"]` permite ranges específicos.
+* **Opt-in para LAN**: `JARVIS_NET_ALLOW_PRIVATE_NETWORKS=["<LOCAL_SUBNET_CIDR>"]` permite ranges específicos.
 
 ### FetchUrlTool
 * Usa NetGuard para validar URL inicial.

@@ -2,9 +2,9 @@
 
 ## 1. Visão Geral
 
-A primeira camada de persistência do J.A.R.V.I.S. é implementada sobre **SQLite assíncrono** (`aiosqlite`), garantindo que o sistema funcione com baixíssimo consumo de recursos (adequado ao Pentium G3260 e ao futuro i3-3220).
+A primeira camada de persistência do J.A.R.V.I.S. é implementada sobre **SQLite assíncrono** (`aiosqlite`), garantindo que o sistema funcione com baixíssimo consumo de recursos (adequado a servidores leves e estações de desenvolvimento).
 
-Bancos vetoriais e busca semântica pesada só serão integrados nas fases dedicadas do JARVIS Core (i5-14400).
+Bancos vetoriais e busca semântica pesada só serão integrados nas fases dedicadas do nó JARVIS Core.
 
 ---
 

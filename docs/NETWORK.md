@@ -9,15 +9,15 @@ JARVIS is designed as a distributed system running across multiple nodes on a lo
 ```
                     +-------------------+
                     |   Local Network   |
-                    |   (192.168.x.x)   |
+                    |  (<LOCAL_SUBNET>) |
                     +---------+---------+
                               |
               +---------------+---------------+
               |                               |
      +--------+--------+           +---------+---------+
      | JARVIS Server    |           | NODE 2 (dev)      |
-     | (i3 / Ubuntu)    |           | (i5-7400 / Win)   |
-     | Port 8000        |           | Port 8000          |
+     | (Always-On Host) |           | (Dev Workstation) |
+     | Port 8000        |           | Port 8000         |
      +------------------+           +-------------------+
               |                               |
      Home Assistant                  FastAPI Server
@@ -51,7 +51,7 @@ JARVIS is designed as a distributed system running across multiple nodes on a lo
 
 ## Future Topology
 
-When JARVIS Core (i5-14400) is available:
+When JARVIS Core (dedicated compute node) is available:
 
 ```
 JARVIS Server (24/7)  <-->  JARVIS Core (LLM/STT/TTS)
@@ -62,5 +62,5 @@ JARVIS Server (24/7)  <-->  JARVIS Core (LLM/STT/TTS)
   Wake-on-LAN                 Heavy Processing
         |                           |
   JARVIS Mobile            JARVIS Panel
-  (Galaxy S20 FE)          (Galaxy Tab E)
+  (Android Mobile)         (Android Tablet)
 ```

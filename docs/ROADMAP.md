@@ -170,8 +170,8 @@ SERVER = control plane / source of truth. CORE = compute plane (Orchestrator, LL
 
 SERVER = control plane / source of truth; CORE = compute plane. Resultados verificados contra hardware real:
 
-- [x] SERVER Ubuntu (`jarvisserver`, LAN `192.168.0.13`): `jarvis.service` funcionando, FastAPI/Uvicorn em `0.0.0.0:8000`, `/health` retornando `healthy` (serviço parado e reiniciado durante a validação).
-- [x] CORE Windows (LAN `192.168.0.8`): Ollama funcionando com `qwen3.5:4b`; auto-registro no SERVER + heartbeat periódico; SERVER identifica o dispositivo como `CORE` com capacidade `llm`.
+- [x] SERVER Linux (`<HOST_NAME>`, LAN `<SERVER_LOCAL_IP>`): `jarvis.service` funcionando, FastAPI/Uvicorn em `0.0.0.0:8000`, `/health` retornando `healthy` (serviço parado e reiniciado durante a validação).
+- [x] CORE Windows (LAN `<CORE_LOCAL_IP>`): Ollama funcionando com `qwen3.5:4b`; auto-registro no SERVER + heartbeat periódico; SERVER identifica o dispositivo como `CORE` com capacidade `llm`.
 - [x] Fluxo distribuído real cliente -> SERVER -> CORE -> Ollama -> SERVER -> cliente via `POST /api/chat/send`, com resposta real recebida; SERVER retorna HTTP 503 sem CORE elegível e o fluxo volta após a recuperação do CORE.
 - [x] Conversas centralizadas: mensagens persistidas no SERVER, sequência user -> assistant/tool call -> tool result -> assistant final verificada.
 - [x] Memória central: CORE com `CentralMemoryProvider`, escrita/leitura via estado central, valor de teste recuperado corretamente.
@@ -207,7 +207,7 @@ Acesso externo (fora de casa) continua futuro e não implementado: quando existi
 - [x] Integração respeita o mesmo modelo central de identidade, estado e autorização (PolicyEngine/ConfirmationManager inalterados).
 - [x] Documentação (`docs/HOME_ASSISTANT.md`) e script de diagnóstico (`scripts/check_home_assistant.py`).
 - [x] Scheduler e automações via Home Assistant (acionamento por `call_service`; sem scheduler próprio em Python).
-- [x] Validação operacional: Docker `homeassistant-test` (imagem 2026.6.4, restart `unless-stopped`, persistente após restart), `scripts/check_home_assistant.py` (health/auth/20 entities), Google Home controlando o helper `JARVIS Teste` por voz via Tailscale Funnel (405 em GET esperado).
+- [x] Validação operacional: Docker `homeassistant` (imagem 2026.6.4, restart `unless-stopped`, persistente após restart), `scripts/check_home_assistant.py` (health/auth/20 entities), Google Home controlando o helper `<TEST_HELPER>` por voz via Tailscale Funnel (405 em GET esperado).
 
 #### ⚠️ Planned extension — Energy-Aware Compute, leitura (futuro, G)
 - [ ] Convenção de leitura de sensores de energia (solar/tarifa/bateria) via tools HA existentes + cálculo puro de política; sem scheduler implícito (adiamento real aguarda Phase 26).
@@ -295,7 +295,7 @@ A implementação deverá seguir as frentes, dependências, interfaces, procedim
 ### 📱 Fase 17: Android & Tablet Dashboard
 - [ ] Priorizar Home Assistant Companion e/ou ADB para integração Android.
 - [ ] Telemetria, notificações, câmera, microfone e sensores.
-- [ ] Comunicação do S20 com o SERVER central.
+- [ ] Comunicação do dispositivo móvel (`MOBILE`) com o SERVER central.
 - [ ] Painel leve para tablet.
 - [ ] Avaliar Termux/Termux:API quando um agente local Android for realmente necessário.
 - [ ] Ações sensíveis no Android continuam passando pelo modelo de segurança do JARVIS.

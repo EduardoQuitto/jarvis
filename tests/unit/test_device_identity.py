@@ -11,8 +11,8 @@ from server.app import create_app
 
 TOKEN_A = "test-device-token-a-0123456789"
 TOKEN_B = "test-device-token-b-0123456789"
-CORE_ENDPOINT = "http://192.168.0.8:8000"
-OTHER_ENDPOINT = "http://192.168.0.9:8000"
+CORE_ENDPOINT = "http://192.0.2.10:8000"
+OTHER_ENDPOINT = "http://192.0.2.11:8000"
 
 
 def _entry(token=TOKEN_A, endpoint=CORE_ENDPOINT, device_type="CORE", capabilities=None):
@@ -150,7 +150,7 @@ async def test_client_identity_fields_are_ignored(monkeypatch):
             json=_register_body(
                 device_type="MOBILE",
                 capabilities=["sensor"],
-                ip_address="10.0.0.99",
+                ip_address="198.51.100.99",
                 port=9999,
             ),
             headers=_device_headers(TOKEN_A),
@@ -160,7 +160,7 @@ async def test_client_identity_fields_are_ignored(monkeypatch):
         device = (await client.get("/api/devices/", headers=_node_headers())).json()[0]
     assert device["device_type"] == "CORE"
     assert device["capabilities"] == ["llm"]
-    assert device["ip_address"] == "192.168.0.8"
+    assert device["ip_address"] == "192.0.2.10"
     assert device["port"] == 8000
 
 
@@ -183,13 +183,13 @@ async def test_provisioned_core_can_register_and_heartbeat(monkeypatch):
 
 
 @pytest.mark.parametrize("endpoint", [
-    "ftp://192.168.0.8:8000",
-    "http://user:pass@192.168.0.8:8000",
-    "http://192.168.0.8:0",
-    "http://192.168.0.8:70000",
-    "http://192.168.0.8:8000/path",
-    "http://192.168.0.8:8000?query=1",
-    "http://192.168.0.8:8000#fragment",
+    "ftp://192.0.2.10:8000",
+    "http://user:pass@192.0.2.10:8000",
+    "http://192.0.2.10:0",
+    "http://192.0.2.10:70000",
+    "http://192.0.2.10:8000/path",
+    "http://192.0.2.10:8000?query=1",
+    "http://192.0.2.10:8000#fragment",
     "http://",
     "not-a-url",
     "http://host\r:8000",

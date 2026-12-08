@@ -33,15 +33,15 @@ NÃO cria scheduler próprio.
 
 Qualquer instalação com a HTTP API habilitada serve (HA OS, Container ou
 Core). Anote o endereço LAN do servidor, por exemplo
-`http://192.168.0.13:8123` (pode coexistir na mesma máquina do JARVIS SERVER,
+`http://<LOCAL_IP>:8123` (pode coexistir na mesma máquina do JARVIS SERVER,
 em container Docker separado — sem dependências novas no repo).
 
-## Instalação validada (Docker, SERVER Ubuntu)
+## Instalação validada (Docker, SERVER Linux)
 
 - Docker instalado e validado com `hello-world`.
-- Container `homeassistant-test`, imagem
+- Container `homeassistant`, imagem
   `ghcr.io/home-assistant/home-assistant:2026.6.4`, porta `8123`, config em
-  `/opt/homeassistant-test`, restart policy `unless-stopped`.
+  `/opt/homeassistant`, restart policy `unless-stopped`.
 - Restart do container validado: Home Assistant volta, endpoint externo
   volta, JARVIS autentica de novo e os estados continuam acessíveis
   (persistência comprovada).
@@ -61,7 +61,7 @@ token**. Copie o valor uma única vez.
 ```env
 JARVIS_NODE_ROLE=SERVER
 JARVIS_HOME_ASSISTANT_ENABLED=true
-JARVIS_HOME_ASSISTANT_URL=http://192.168.0.13:8123
+JARVIS_HOME_ASSISTANT_URL=http://<LOCAL_IP>:8123
 JARVIS_HOME_ASSISTANT_TOKEN=<token-somente-aqui>
 JARVIS_HOME_ASSISTANT_TIMEOUT=10.0
 ```
@@ -150,27 +150,27 @@ A consulta continuou funcionando depois do restart, comprovando persistência.
 
 ## Google Home (validação funcional real)
 
-- Projeto no Google Home Developer Console: ID `jarvis-home-assistant-0b396`,
+- Projeto no Google Home Developer Console: ID `<GOOGLE_HOME_PROJECT_ID>`,
   integração `JARVIS Home Assistant`, com OAuth e Cloud Fulfillment via
-  **Tailscale Funnel**: `https://jarvisserver.tail5523ce.ts.net/api/google_assistant`
+  **Tailscale Funnel**: `https://seu-ha.tailnet.ts.net/api/google_assistant`
   (um GET comum retorna HTTP 405 — esperado, o endpoint só aceita as operações
   apropriadas; 405 não é erro aqui).
-- Helper `JARVIS Teste` (`input_boolean`) exposto aos assistentes de voz:
+- Helper `<TEST_HELPER>` (`input_boolean`) exposto aos assistentes de voz:
   comando de voz ligou a entidade e o Home Assistant registrou
-  "JARVIS Teste ligado acionado por Google Assistant sent command OnOff".
+  "<TEST_HELPER> ligado acionado por Google Assistant sent command OnOff".
 - Fluxo comprovado: Google Home → Google Assistant → Tailscale Funnel →
   Home Assistant → entidade.
 - Service Account da integração instalada **somente no SERVER** em
-  `/opt/homeassistant-test/SERVICE_ACCOUNT.json` (permissões `root:root`,
+  `/opt/homeassistant/SERVICE_ACCOUNT.json` (permissões `root:root`,
   `600`); a cópia temporária em `/tmp` foi removida. Nunca commitar chaves
   (conteúdo fora do Git por regra permanente).
 - `configuration.yaml` validado (`check_config` sem erros), incluindo
   `google_assistant` e o trust de reverse proxy:
-  `http.use_x_forwarded_for: true` + `trusted_proxies: [172.17.0.1]`.
+  `http.use_x_forwarded_for: true` + `trusted_proxies: [<DOCKER_BRIDGE_IP>]`.
 
 ## Tailscale Funnel (acesso externo à HA, não ao JARVIS)
 
-- O Funnel encaminha `https://jarvisserver.tail5523ce.ts.net/` para
+- O Funnel encaminha `https://seu-ha.tailnet.ts.net/` para
   `http://127.0.0.1:8123`. Isso é um endpoint **público via HTTPS** (não
   acesso privado à tailnet), sem port forwarding no roteador.
 - A arquitetura continua protegendo o JARVIS: SERVER → Home Assistant via

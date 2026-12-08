@@ -28,7 +28,7 @@ def _set_trusted_devices(monkeypatch, devices):
 
 
 def _trusted_core(monkeypatch, device_id="jarvis-core",
-                  endpoint="http://192.168.0.8:8000",
+                  endpoint="http://192.0.2.10:8000",
                   token="test-device-token-0123456789"):
     _set_trusted_devices(monkeypatch, {
         device_id: {
@@ -43,11 +43,11 @@ def _trusted_core(monkeypatch, device_id="jarvis-core",
 def _eligible_kwargs(**overrides):
     params = {
         "device_id": "jarvis-core",
-        "name": "J.A.R.V.I.S. Core - i5-14400",
+        "name": "J.A.R.V.I.S. Core",
         "device_type": DeviceType.CORE,
         "capabilities": [DeviceCapability.LLM],
         "version": "0.5.0",
-        "ip_address": "192.168.0.8",
+        "ip_address": "192.0.2.10",
         "port": 8000,
     }
     params.update(overrides)
@@ -67,11 +67,11 @@ async def test_select_compute_node_prefers_eligible_core(tmp_path, monkeypatch):
     mem, registry = _seeded_registry(tmp_path, None)
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs()))
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
-        device_id="old-node", ip_address="192.168.0.9",
+        device_id="old-node", ip_address="192.0.2.11",
     )))
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
         device_id="mobile-1", device_type=DeviceType.MOBILE,
-        capabilities=[DeviceCapability.SENSOR], ip_address="192.168.0.10",
+        capabilities=[DeviceCapability.SENSOR], ip_address="192.0.2.12",
     )))
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
         device_id="noaddr", ip_address="", port=0,
@@ -81,13 +81,13 @@ async def test_select_compute_node_prefers_eligible_core(tmp_path, monkeypatch):
             "token": "test-device-token-0123456789",
             "device_type": "CORE",
             "capabilities": ["llm"],
-            "endpoint": "http://192.168.0.8:8000",
+            "endpoint": "http://192.0.2.10:8000",
         },
         "old-node": {
             "token": "test-device-token-old-node-0123456789",
             "device_type": "CORE",
             "capabilities": ["llm"],
-            "endpoint": "http://192.168.0.9:8000",
+            "endpoint": "http://192.0.2.11:8000",
         },
     })
     monkeypatch.setattr(compute_mod, "_registry", registry)
@@ -96,7 +96,7 @@ async def test_select_compute_node_prefers_eligible_core(tmp_path, monkeypatch):
     assert node is not None
     assert node.device_id in ("jarvis-core", "old-node")
     assert node.device_type == DeviceType.CORE
-    assert node.ip_address in ("192.168.0.8", "192.168.0.9")
+    assert node.ip_address in ("192.0.2.10", "192.0.2.11")
 
 
 @pytest.mark.asyncio
@@ -105,7 +105,7 @@ async def test_select_compute_node_none_when_unavailable(tmp_path, monkeypatch):
 
     mem, registry = _seeded_registry(tmp_path, None)
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
-        device_id="stale", capabilities=[], ip_address="192.168.0.9",
+        device_id="stale", capabilities=[], ip_address="192.0.2.11",
     )))
     monkeypatch.setattr(compute_mod, "_registry", registry)
     assert await compute_mod.select_compute_node() is None
@@ -125,7 +125,7 @@ def test_is_compute_eligible_matrix(monkeypatch):
         params = {
             "device_id": "d", "name": "d", "device_type": DeviceType.CORE,
             "status": NodeStatus.ONLINE, "capabilities": [DeviceCapability.LLM],
-            "version": "0.5.0", "ip_address": "192.168.0.8", "port": 8000,
+            "version": "0.5.0", "ip_address": "192.0.2.10", "port": 8000,
             "last_seen": datetime.now(timezone.utc), "metadata": {},
         }
         params.update(overrides)
@@ -139,7 +139,7 @@ def test_is_compute_eligible_matrix(monkeypatch):
     assert compute_mod.is_compute_eligible(device(ip_address="")) is True
     assert compute_mod.is_compute_eligible(device(port=0)) is True
     assert compute_mod.is_compute_eligible(device(device_id="untrusted")) is False
-    assert compute_mod.compute_base_url(device()) == "http://192.168.0.8:8000"
+    assert compute_mod.compute_base_url(device()) == "http://192.0.2.10:8000"
 
 
 class _FakeSyncResponse:
@@ -209,7 +209,7 @@ async def test_forward_chat_send_success_and_contract(tmp_path, monkeypatch):
 
     result = await compute_mod.forward_chat_send({"message": "hi"})
     assert result["response_text"] == "hi"
-    assert _FakeHttpxClient.posted[0][0] == "http://192.168.0.8:8000/internal/chat/send"
+    assert _FakeHttpxClient.posted[0][0] == "http://192.0.2.10:8000/internal/chat/send"
 
 
 @pytest.mark.asyncio
@@ -218,9 +218,9 @@ async def test_forward_chat_send_uses_trusted_endpoint_not_sqlite(tmp_path, monk
 
     mem, registry = _seeded_registry(tmp_path, None)
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
-        ip_address="10.9.9.9", port=9999,
+        ip_address="198.51.100.9", port=9999,
     )))
-    _trusted_core(monkeypatch, endpoint="http://192.168.0.8:8000")
+    _trusted_core(monkeypatch, endpoint="http://192.0.2.10:8000")
     monkeypatch.setattr(compute_mod, "_registry", registry)
 
     _FakeHttpxClient.post_response = _FakeSyncResponse(200, {"response_text": "ok"})
@@ -229,8 +229,8 @@ async def test_forward_chat_send_uses_trusted_endpoint_not_sqlite(tmp_path, monk
 
     await compute_mod.forward_chat_send({"message": "hi"})
     url, _, headers = _FakeHttpxClient.posted[0]
-    assert url == "http://192.168.0.8:8000/internal/chat/send"
-    assert "10.9.9.9" not in url
+    assert url == "http://192.0.2.10:8000/internal/chat/send"
+    assert "198.51.100.9" not in url
     assert headers["Authorization"].startswith("Bearer ")
 
 
@@ -240,7 +240,7 @@ async def test_unprovisioned_core_is_never_selected(tmp_path, monkeypatch):
 
     mem, registry = _seeded_registry(tmp_path, None)
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
-        ip_address="10.9.9.9", port=9999,
+        ip_address="198.51.100.9", port=9999,
     )))
     _set_trusted_devices(monkeypatch, {})
     monkeypatch.setattr(compute_mod, "_registry", registry)
@@ -261,7 +261,7 @@ async def test_untrusted_node_never_receives_credentials(tmp_path, monkeypatch):
         await compute_mod.forward_chat_send(
             {"message": "hi"},
             node=Device(**_eligible_kwargs()).model_copy(
-                update={"ip_address": "10.9.9.9", "port": 9999},
+                update={"ip_address": "198.51.100.9", "port": 9999},
             ),
         )
     assert _FakeHttpxClient.posted == []
@@ -280,7 +280,7 @@ async def test_gateway_returns_503_for_unprovisioned_core_without_fallback(
     headers = _client_headers(monkeypatch)
     mem, registry = _seeded_registry(tmp_path, None)
     await registry.register_device(DeviceRegistrationRequest(**_eligible_kwargs(
-        ip_address="10.9.9.9", port=9999,
+        ip_address="198.51.100.9", port=9999,
     )))
     monkeypatch.setattr(compute_mod, "_registry", registry)
     _FakeHttpxClient.posted = []
@@ -420,7 +420,7 @@ async def test_gateway_stream_proxies_sse_frames(tmp_path, monkeypatch):
             "token": "test-device-token-0123456789",
             "device_type": "CORE",
             "capabilities": ["llm"],
-            "endpoint": "http://192.168.0.8:8000",
+            "endpoint": "http://192.0.2.10:8000",
         }
     })
     # A compute node must exist: the handler pre-selects for an eager 503.
@@ -558,14 +558,14 @@ async def test_devices_list_exposes_compute_fields(monkeypatch):
         await client.post("/api/devices/", json={
             "device_id": "jarvis-core", "name": "core", "device_type": "CORE",
             "capabilities": ["llm"], "version": "0.5.0",
-            "ip_address": "192.168.0.8", "port": 8000,
+            "ip_address": "192.0.2.10", "port": 8000,
         }, headers=headers)
         devices = (await client.get(
             "/api/devices/",
             headers={"Authorization": f"Bearer {get_settings().api_key}"},
         )).json()
     core = next(d for d in devices if d["device_id"] == "jarvis-core")
-    assert core["ip_address"] == "192.168.0.8"
+    assert core["ip_address"] == "192.0.2.10"
     assert core["port"] == 8000
     assert "llm" in core["capabilities"]
     assert core["status"] == "ONLINE"
@@ -643,7 +643,7 @@ async def test_gateway_recovers_when_core_comes_back(tmp_path, monkeypatch):
             "token": "test-device-token-0123456789",
             "device_type": "CORE",
             "capabilities": ["llm"],
-            "endpoint": "http://192.168.0.8:8000",
+            "endpoint": "http://192.0.2.10:8000",
         }
     })
     mem, registry = _seeded_registry(tmp_path, None)

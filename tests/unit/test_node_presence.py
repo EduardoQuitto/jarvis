@@ -96,7 +96,7 @@ def test_presence_identity_and_version(monkeypatch):
     assert manager._device_id == "jarvis-core"
     assert manager._device_type == "CORE"
     assert manager._capabilities == ["llm"]
-    assert manager._name == "J.A.R.V.I.S. Core - i5-14400"
+    assert manager._name == "J.A.R.V.I.S. Core"
     # Wired to the real project version (not pinned: must survive bumps).
     assert manager._version == project_version()
     import re
@@ -115,11 +115,11 @@ def test_presence_advertise_ip_port_optional(monkeypatch):
     assert manager._ip_address is None
     assert manager._port is None
 
-    monkeypatch.setenv("JARVIS_NODE_ADVERTISE_IP", "192.168.0.8")
+    monkeypatch.setenv("JARVIS_NODE_ADVERTISE_IP", "192.0.2.10")
     monkeypatch.setenv("JARVIS_NODE_ADVERTISE_PORT", "8000")
     reset_settings()
     manager = NodePresenceManager.from_settings(client=_StubClient())
-    assert manager._ip_address == "192.168.0.8"
+    assert manager._ip_address == "192.0.2.10"
     assert manager._port == 8000
 
 
@@ -166,7 +166,7 @@ async def test_register_device_posts_expected_payload():
     client = _make_client(handler)
     result = await client.register_device(
         device_id="jarvis-core",
-        name="J.A.R.V.I.S. Core - i5-14400",
+        name="J.A.R.V.I.S. Core",
         device_type="CORE",
         capabilities=["llm"],
         version="0.5.0",
@@ -228,8 +228,8 @@ async def test_register_device_includes_ip_port_when_configured():
         return httpx.Response(200, json={"device_id": "jarvis-core", "registered": True})
 
     client = _make_client(handler)
-    await client.register_device(device_id="jarvis-core", ip_address="192.168.0.8", port=8000)
-    assert seen["body"]["ip_address"] == "192.168.0.8"
+    await client.register_device(device_id="jarvis-core", ip_address="192.0.2.10", port=8000)
+    assert seen["body"]["ip_address"] == "192.0.2.10"
     assert seen["body"]["port"] == 8000
 
 

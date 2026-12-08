@@ -34,8 +34,8 @@ code, so Task Scheduler failure/restart semantics keep working.
 Edit the task action to:
 
 - **Program/script:** `powershell.exe`
-- **Add arguments:** `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Users\sergi\jarvis\scripts\windows\start_core_hidden.ps1"`
-- **Start in:** `C:\Users\sergi\jarvis`
+- **Add arguments:** `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Users\<USER>\jarvis\scripts\windows\start_core_hidden.ps1"`
+- **Start in:** `C:\Users\<USER>\jarvis`
 
 (`-ExecutionPolicy Bypass` applies only to this invocation; it does not
 change the system policy.) Keep the existing trigger/settings (e.g. run at

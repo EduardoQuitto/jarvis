@@ -23,30 +23,30 @@ Ele é uma camada inteligente sobre uma infraestrutura distribuída.
 
 ---
 
-## 2. Hardware definitivo
+## 2. Perfis de hardware
 
 ### JARVIS SERVER
-Hardware: Intel Core i3-3220, 4 GB RAM, HDD 500 GB, Ubuntu Server.
+Perfil: Servidor Linux leve de baixo consumo (4–8 GB RAM, operação 24/7).
 Função: Home Assistant, Docker, automações, scheduler, dispositivos, monitoramento, memória central, Wake-on-LAN, serviços 24/7, gateway do JARVIS.
 Esse computador deve permanecer leve.
 NÃO rodar nele: LLM pesado; visão pesada; Whisper pesado; processamento intenso; agentes complexos.
 
 ### JARVIS CORE
-Hardware: Intel Core i5-14400, 32 GB RAM, SSD NVMe 1 TB, GPU integrada inicialmente.
+Perfil: Nó dedicado de computação (CPU multi-core, 16–32 GB RAM, SSD NVMe, GPU opcional).
 Função: LLM, Ollama, STT, TTS, visão, raciocínio, agentes, Windows Agent, processamento pesado.
 A ausência de GPU dedicada NÃO deve ser tratada como requisito bloqueante. CPU é o caminho principal.
 
 ### JARVIS MOBILE
-Hardware: Samsung Galaxy S20 FE, Snapdragon 865, 6 GB RAM.
+Perfil: Smartphone Android (`MOBILE`).
 Função: voz; notificações; sensores; câmera; microfone; interface móvel; ADB; controle Android.
 
 ### JARVIS PANEL
-Hardware: Samsung Galaxy Tab E, Android 4.4.4.
+Perfil: Tablet Android legado (`PANEL`).
 Função: dashboard; telemetria; status; alertas; tarefas.
 Não tentar transformá-lo em máquina de IA.
 
 ### NODE 2
-Hardware: Pentium G3260, 8 GB RAM, GTX 650 Ti.
+Perfil: Estação de desenvolvimento e laboratório.
 Função: laboratório; servidor auxiliar; tarefas secundárias; desenvolvimento; testes; serviços opcionais.
 Durante a fase atual, esse computador é a máquina de desenvolvimento e NÃO é o servidor definitivo.
 
@@ -160,7 +160,7 @@ Não desenvolver um aplicativo Android próprio sem provar que as soluções exi
 
 ## 17. Tablet
 
-O Galaxy Tab E deve usar uma interface extremamente leve. Não utilizar frameworks modernos pesados sem necessidade.
+O dispositivo PANEL (tablet legado) deve usar uma interface extremamente leve. Não utilizar frameworks modernos pesados sem necessidade.
 Preferir: HTML; CSS; JavaScript simples; XMLHttpRequest/polling quando necessário.
 
 ---
@@ -194,8 +194,8 @@ Nunca executar git push sem autorização explícita.
 
 ## 22. Desenvolvimento atual
 
-O Pentium G3260 é somente a máquina temporária de desenvolvimento. O código deve ser desenvolvido de forma portátil para posteriormente ser executado no i5.
-Não otimizar o projeto inteiro para as limitações do Pentium.
+A máquina atual de desenvolvimento é apenas temporária. O código deve ser desenvolvido de forma portátil para posteriormente ser executado no nó CORE definitivo.
+Não otimizar o projeto inteiro para as limitações da máquina de desenvolvimento.
 
 ---
 
@@ -219,8 +219,8 @@ Se uma decisão substituir uma decisão anterior, atualizar a documentação em 
 ## 25. Objetivo final
 
 O teste de aceitação de alto nível é:
-"JARVIS, ligue meu computador e prepare meu ambiente Eryndor."
+"JARVIS, ligue meu computador e prepare meu ambiente de desenvolvimento."
 
-O sistema deverá eventualmente: detectar que o Core está desligado; enviar Wake-on-LAN; esperar o computador; verificar o Windows Agent; verificar o LLM; abrir Unity; abrir o projeto Eryndor; abrir VS Code; abrir terminal; abrir documentação; verificar o resultado; informar ao usuário.
+O sistema deverá eventualmente: detectar que o Core está desligado; enviar Wake-on-LAN; esperar o computador; verificar o Windows Agent; verificar o LLM; abrir a IDE/editor configurados; abrir o projeto alvo; abrir terminal; abrir documentação; verificar o resultado; informar ao usuário.
 
 Esse objetivo deve orientar as decisões arquiteturais, mas não deve ser implementado de uma única vez.

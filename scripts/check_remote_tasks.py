@@ -4,7 +4,7 @@
 Real-network smoke test against the Ubuntu SERVER. Run explicitly only:
 
     python scripts/check_remote_tasks.py
-    python scripts/check_remote_tasks.py --url http://192.168.0.13:8000 --api-key <key>
+    python scripts/check_remote_tasks.py --url http://<SERVER_LOCAL_IP>:8000 --api-key <key>
     python scripts/check_remote_tasks.py --objective "Manual bridge check"
 
 Flow:
@@ -84,7 +84,7 @@ def main() -> int:
 
     settings = get_settings()
     parser = argparse.ArgumentParser(description="Manual Task Bridge lifecycle check (real network).")
-    parser.add_argument("--url", default=settings.server_url or "http://192.168.0.13:8000")
+    parser.add_argument("--url", default=settings.server_url)
     parser.add_argument("--api-key", default=settings.server_api_key or settings.api_key)
     parser.add_argument("--timeout", type=float, default=settings.server_timeout)
     parser.add_argument("--objective", default="Manual Task Bridge check (CORE -> SERVER)")

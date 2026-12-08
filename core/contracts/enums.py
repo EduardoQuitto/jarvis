@@ -5,11 +5,11 @@ from enum import Enum
 
 class NodeRole(str, Enum):
     """Hardware node roles within the distributed JARVIS network."""
-    SERVER = "SERVER"       # JARVIS Server: i3-3220, Ubuntu Server, HA, Central State
-    CORE = "CORE"           # JARVIS Core: i5-14400, LLM, Vision, Heavy Tasks
-    NODE2 = "NODE2"         # Aux Node: Pentium G3260, Dev/Lab/Tasks
-    MOBILE = "MOBILE"       # Galaxy S20 FE, Mobile sensor/voice node
-    PANEL = "PANEL"         # Galaxy Tab E, Lightweight telemetry dashboard
+    SERVER = "SERVER"       # JARVIS Server: Always-on Linux host, HA, Central State
+    CORE = "CORE"           # JARVIS Core: Dedicated compute node, LLM, Vision, Heavy Tasks
+    NODE2 = "NODE2"         # Aux Node: Development/Lab/Tasks
+    MOBILE = "MOBILE"       # Mobile Node: Android sensor/voice node
+    PANEL = "PANEL"         # Panel Node: Lightweight telemetry dashboard
 
 
 class SecurityLevel(str, Enum):

@@ -23,7 +23,7 @@ from core.network.node_client import RemoteNodeClient, RemoteNodeError
 
 logger = get_logger("jarvis.network.presence")
 
-CORE_DISPLAY_NAME = "J.A.R.V.I.S. Core - i5-14400"
+CORE_DISPLAY_NAME = "J.A.R.V.I.S. Core"
 
 
 def project_version() -> str:

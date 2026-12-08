@@ -9,7 +9,7 @@ logger = get_logger("jarvis.vision")
 class ScreenAnalyzerStub:
     """Stub for screen content analysis.
 
-    Will use LLM vision capabilities on the i5-14400 CORE.
+    Will use LLM vision capabilities on the CORE node.
     """
 
     def __init__(self):

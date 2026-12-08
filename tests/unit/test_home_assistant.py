@@ -328,13 +328,13 @@ async def test_wake_on_lan_tool(monkeypatch):
 
     result = await registry.execute_tool(
         "home_assistant_wake_on_lan",
-        {"mac": "AA:BB:CC:DD:EE:FF", "broadcast_address": "192.168.0.255", "broadcast_port": 9},
+        {"mac": "AA:BB:CC:DD:EE:FF", "broadcast_address": "192.0.2.255", "broadcast_port": 9},
         source="operator",
     )
     assert result.success is True
     assert seen["path"] == "/api/services/wake_on_lan/send_magic_packet"
     assert seen["body"] == {"mac": "AA:BB:CC:DD:EE:FF",
-                            "broadcast_address": "192.168.0.255", "broadcast_port": 9}
+                            "broadcast_address": "192.0.2.255", "broadcast_port": 9}
 
     bad_mac = await registry.execute_tool(
         "home_assistant_wake_on_lan", {"mac": "not-a-mac"}, source="operator",

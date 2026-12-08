@@ -56,7 +56,7 @@ def _kinds(events):
 
 @pytest.mark.asyncio
 async def test_simple_text_streaming_deltas_and_done():
-    text = "Olá Eduardo, como posso ajudar você hoje?"
+    text = "Olá, como posso ajudar você hoje?"
     llm = MockLLMProvider()
     llm.set_responses([_text_response(text)])
     orch = Orchestrator(llm_provider=llm)

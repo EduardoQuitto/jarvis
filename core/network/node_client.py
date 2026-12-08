@@ -39,7 +39,7 @@ class RemoteNodeClient:
     """Async client for a remote JARVIS SERVER node.
 
     Args:
-        base_url: Base URL of the SERVER (e.g. http://192.168.0.13:8000).
+        base_url: Base URL of the SERVER (e.g. http://<SERVER_LOCAL_IP>:8000).
         api_key: Bearer token used for SERVER authentication.
         timeout: Per-request timeout in seconds.
         transport: Optional httpx transport (used by tests with MockTransport).

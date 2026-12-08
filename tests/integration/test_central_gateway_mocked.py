@@ -85,7 +85,7 @@ def _seed_core(monkeypatch, tmp_path):
             "token": "test-device-token-0123456789",
             "device_type": "CORE",
             "capabilities": ["llm"],
-            "endpoint": "http://10.0.0.8:8000",
+            "endpoint": "http://192.0.2.10:8000",
             "owner_id": "test-owner",
         }
     }))
@@ -108,7 +108,7 @@ async def test_client_server_core_send_end_to_end(tmp_path, monkeypatch):
     await registry.register_device(DeviceRegistrationRequest(
         device_id="jarvis-core", name="core", device_type=DeviceType.CORE,
         capabilities=[DeviceCapability.LLM], version="0.5.0",
-        ip_address="10.0.0.8", port=8000,
+        ip_address="192.0.2.10", port=8000,
     ))
     monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _FakeCoreHttp)
 
@@ -144,7 +144,7 @@ async def test_client_server_core_stream_end_to_end(tmp_path, monkeypatch):
     await registry.register_device(DeviceRegistrationRequest(
         device_id="jarvis-core", name="core", device_type=DeviceType.CORE,
         capabilities=[DeviceCapability.LLM], version="0.5.0",
-        ip_address="10.0.0.8", port=8000,
+        ip_address="192.0.2.10", port=8000,
     ))
     monkeypatch.setattr(compute_mod.httpx, "AsyncClient", _FakeCoreHttp)
 
@@ -180,7 +180,7 @@ async def test_gateway_never_invents_answers_without_core(tmp_path, monkeypatch)
             "token": "test-device-token-0123456789",
             "device_type": "CORE",
             "capabilities": ["llm"],
-            "endpoint": "http://10.0.0.8:8000",
+            "endpoint": "http://192.0.2.10:8000",
             "owner_id": "test-owner",
         }
     }))

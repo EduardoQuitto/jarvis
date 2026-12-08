@@ -9,7 +9,7 @@ logger = get_logger("jarvis.android")
 class AndroidControllerStub:
     """Stub for Android device control via Termux API or ADB.
 
-    Will control the Galaxy S20 FE and Galaxy Tab E.
+    Will control Android mobile and panel devices.
     """
 
     def __init__(self, device_id: str = "android"):

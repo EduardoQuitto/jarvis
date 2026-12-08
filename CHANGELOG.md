@@ -113,8 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Tools `home_assistant_get_state(s)` (GREEN/SHARED), `home_assistant_call_service` (YELLOW/SHARED, same confirmation path), `home_assistant_wake_on_lan` (GREEN/SHARED via `wake_on_lan.send_magic_packet`); registered only on SERVER role with HA enabled — CORE reaches them via `remote_server_tool`.
   - `JARVIS_HOME_ASSISTANT_ENABLED/URL/TOKEN/TIMEOUT` settings (disabled by default); placeholders only in `.env.example`.
   - `docs/HOME_ASSISTANT.md` (architecture, token setup, scenes/scripts/automations, WoL, Docker, Google Home, troubleshooting) and `scripts/check_home_assistant.py` manual diagnostic (never prints the token).
-  - Docker persistence: `homeassistant-test` (`ghcr.io/home-assistant/home-assistant:2026.6.4`, restart `unless-stopped`, config in `/opt/homeassistant-test`) survives container restarts with auth and states intact.
-  - Google Home integration: Developer Console project `jarvis-home-assistant-0b396` with OAuth + Cloud Fulfillment via Tailscale Funnel (`https://jarvisserver.tail5523ce.ts.net/api/google_assistant`; HTTP 405 on plain GET is expected); helper `JARVIS Teste` (`input_boolean`) voice-controlled end to end; Service Account key only on the SERVER (`/opt/homeassistant-test/SERVICE_ACCOUNT.json`, `root:root`, `600`).
+  - Docker persistence: `homeassistant` (`ghcr.io/home-assistant/home-assistant:2026.6.4`, restart `unless-stopped`, config in `/opt/homeassistant`) survives container restarts with auth and states intact.
+  - Google Home integration: Developer Console project `<GOOGLE_HOME_PROJECT_ID>` with OAuth + Cloud Fulfillment via Tailscale Funnel (`https://seu-ha.tailnet.ts.net/api/google_assistant`; HTTP 405 on plain GET is expected); helper `<TEST_HELPER>` (`input_boolean`) voice-controlled end to end; Service Account key only on the SERVER (`/opt/homeassistant/SERVICE_ACCOUNT.json`, `root:root`, `600`).
   - Tailscale Funnel as the public HTTPS path to Home Assistant (no router port-forward; JARVIS `:8000` never exposed).
 - **Phase 12 — Central Server & Central State Authority:**
   - `CentralStateClient` over `RemoteNodeClient` (conversations, memory, confirmations; explicit `CentralStateError`, nothing invented); `JARVIS_CENTRAL_STATE_ENABLED` (default off, local mode preserved) and `JARVIS_CENTRAL_STATE_REQUIRED` (explicit failure, no silent local fallback).
@@ -161,7 +161,7 @@ content and re-raises after content was emitted instead of mixing providers.
 ### Validation
 - 465 tests collected, 463 passed, 0 failed, 2 skipped; `compileall` clean; `git diff --check` clean.
 - Home Assistant operational on the SERVER (Docker persistent, 20 entities via health check, Jarvis re-authenticates after container restart).
-- Google Home controlling the `JARVIS Teste` helper by voice (OnOff command observed in Home Assistant).
+- Google Home controlling the `<TEST_HELPER>` helper by voice (OnOff command observed in Home Assistant).
 
 ## [0.5.0] - 2026-08-25
 

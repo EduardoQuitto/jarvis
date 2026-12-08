@@ -90,11 +90,11 @@ JARVIS_DB_PATH=./data/jarvis.db
 ```env
 JARVIS_NODE_ID=jarvis-core
 JARVIS_NODE_ROLE=CORE
-JARVIS_SERVER_URL=http://192.168.0.13:8000
+JARVIS_SERVER_URL=http://<SERVER_LOCAL_IP>:8000
 JARVIS_SERVER_API_KEY=<same-shared-node-key>
 JARVIS_CENTRAL_STATE_ENABLED=true
 # Cloud slot routed THROUGH the SERVER relay (node key, not the Gemini key):
-JARVIS_GOOGLE_BASE_URL=http://192.168.0.13:8000/api/llm
+JARVIS_GOOGLE_BASE_URL=http://<SERVER_LOCAL_IP>:8000/api/llm
 JARVIS_GOOGLE_API_KEY=<same-shared-node-key>
 JARVIS_GOOGLE_MODEL=gemini-3.7-flash
 ```
@@ -114,7 +114,7 @@ incomplete.
 
 SERVER `.env` example (placeholder values only):
 ```env
-JARVIS_TRUSTED_DEVICES={"jarvis-core":{"token":"<generated-token>","device_type":"CORE","capabilities":["llm"],"endpoint":"http://192.168.0.8:8000"}}
+JARVIS_TRUSTED_DEVICES={"jarvis-core":{"token":"<generated-token>","device_type":"CORE","capabilities":["llm"],"endpoint":"http://<CORE_LOCAL_IP>:8000"}}
 ```
 
 CORE `.env` addition:

@@ -64,14 +64,14 @@ Conheça a visão do produto, exemplos de utilização, integrações residencia
 
 ```
 +-------------------------------------------------------------------+
-|                        JARVIS Server (i3)                         |
+|                     JARVIS Server (Always-On)                     |
 |  Home Assistant / Docker / Scheduler / Wake-on-LAN / Gateway      |
 +-------------------------------------------------------------------+
         |                                    |
         v                                    v
 +-------------------+          +---------------------------+
 | Windows Agent     |          | JARVIS Core (planned)     |
-| (i5-7400 dev)     |          | (i5-14400 / 32 GB)        |
+| (Dev Node)        |          | (Compute Node)            |
 | Telemetry / Apps  |          | LLM / STT / TTS / Vision  |
 +-------------------+          +---------------------------+
 
@@ -142,18 +142,18 @@ Conheça a visão do produto, exemplos de utilização, integrações residencia
 
 | Node | Hardware | Role |
 |------|----------|------|
-| **JARVIS Server** | Intel Core i3-3220, 8 GB RAM, Ubuntu Server | 24/7 gateway, Home Assistant, automations, scheduler |
-| **NODE 2 (dev)** | Intel Core i5-7400, 8 GB RAM, SSD ~222 GB + HDD 500 GB, GTX 650 Ti | Development machine, testing, auxiliary tasks |
+| **JARVIS Server** | Low-power Linux Server (e.g., x86_64/ARM, 4–8 GB RAM) | 24/7 gateway, Home Assistant, automations, scheduler |
+| **NODE 2 (dev)** | Development workstation (Windows/Linux) | Development machine, testing, auxiliary tasks |
 
-> **Note:** NODE 2 was originally a Pentium G3260. It has been upgraded to an i5-7400. The codebase is designed to be portable and not optimized for any specific hardware.
+> **Note:** The codebase is designed to be portable across hardware tiers and is not coupled to any specific local machine.
 
 ### Planned Hardware
 
 | Node | Hardware | Role |
 |------|----------|------|
-| **JARVIS Core** | Intel Core i5-14400, 32 GB RAM, SSD NVMe 1 TB | LLM (Ollama), STT, TTS, vision, heavy processing |
-| **JARVIS Mobile** | Samsung Galaxy S20 FE | Voice, notifications, sensors, ADB |
-| **JARVIS Panel** | Samsung Galaxy Tab E | Lightweight dashboard, telemetry |
+| **JARVIS Core** | Dedicated Compute Node (e.g., multi-core CPU, 16–32 GB RAM, NVMe SSD) | LLM (Ollama), STT, TTS, vision, heavy processing |
+| **JARVIS Mobile** | Android Smartphone | Voice, notifications, sensors, ADB |
+| **JARVIS Panel** | Legacy Android Tablet | Lightweight dashboard, telemetry |
 
 ---
 
@@ -261,9 +261,9 @@ JARVIS uses **SQLite** (via `aiosqlite`) as its persistence layer:
 - **Key-value store** (`memory_store`): System state, preferences, configuration
 - **Audit trail** (`audit_logs`): Every tool execution logged with timestamp, node, parameters, success/failure
 
-SQLite was chosen for its zero-configuration, low resource usage, and suitability for the current hardware (i3 server, i5 dev machine).
+SQLite was chosen for its zero-configuration, low resource usage, and suitability for lightweight server and dev hardware.
 
-**Semantic/vector memory** (embeddings, Mem0, Cognee, or similar) is a planned future capability for the JARVIS Core node (i5-14400). It has not been implemented yet and is under evaluation. SQLite will remain the foundational persistence layer.
+**Semantic/vector memory** (embeddings, Mem0, Cognee, or similar) is a planned future capability for the JARVIS Core compute node. It has not been implemented yet and is under evaluation. SQLite will remain the foundational persistence layer.
 
 ---
 

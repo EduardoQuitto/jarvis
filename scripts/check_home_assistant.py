@@ -6,7 +6,7 @@ Run explicitly only:
 
     python scripts/check_home_assistant.py
     python scripts/check_home_assistant.py --states
-    python scripts/check_home_assistant.py --url http://192.168.0.13:8123
+    python scripts/check_home_assistant.py --url http://<LOCAL_IP>:8123
 
 The token is NEVER printed. Exit code is non-zero on any failure.
 """
